@@ -55,7 +55,9 @@ pub fn parse_cents(input: &str) -> Option<i64> {
         Some(f) if f.len() == 1 && f.chars().all(|c| c.is_ascii_digit()) => {
             f.parse::<i64>().ok()? * 10
         }
-        Some(f) if f.len() == 2 && f.chars().all(|c| c.is_ascii_digit()) => f.parse::<i64>().ok()?,
+        Some(f) if f.len() == 2 && f.chars().all(|c| c.is_ascii_digit()) => {
+            f.parse::<i64>().ok()?
+        }
         _ => return None,
     };
     whole.checked_mul(100)?.checked_add(frac)

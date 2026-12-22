@@ -708,7 +708,12 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let Some(app) = weak.upgrade() else { return };
             app.set_new_worker_open(false);
             app.set_nw_error("".into());
-            show_toast(&app, &timer, "Alta cancelada. No se guardó ningún cambio.", 1);
+            show_toast(
+                &app,
+                &timer,
+                "Alta cancelada. No se guardó ningún cambio.",
+                1,
+            );
         });
     }
 
