@@ -7,7 +7,6 @@
 //! - Los datos incluidos aquí son 100 % ficticios para demostración.
 
 use std::collections::{HashMap, HashSet};
-use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 
@@ -426,6 +425,97 @@ impl TextScale {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColAlign {
+    Left = 0,
+    Center = 1,
+    Right = 2,
+}
+
+impl ColAlign {
+    pub fn from_index(idx: i32) -> Self {
+        match idx {
+            1 => ColAlign::Center,
+            2 => ColAlign::Right,
+            _ => ColAlign::Left,
+        }
+    }
+
+    pub fn as_key(self) -> &'static str {
+        match self {
+            ColAlign::Left => "l",
+            ColAlign::Center => "c",
+            ColAlign::Right => "r",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        match key.trim() {
+            "c" => ColAlign::Center,
+            "r" => ColAlign::Right,
+            _ => ColAlign::Left,
+        }
+    }
+}
+
+pub const DEFAULT_NOMINA_ALIGN: [ColAlign; 12] = [
+    ColAlign::Center, // 0 Plaza
+    ColAlign::Left,   // 1 Nombre y apellidos
+    ColAlign::Center, // 2 CI
+    ColAlign::Left,   // 3 Estamento
+    ColAlign::Center, // 4 Cat.
+    ColAlign::Center, // 5 Grupo
+    ColAlign::Left,   // 6 Cargo actual
+    ColAlign::Right,  // 7 Salario escala
+    ColAlign::Right,  // 8 Antigüedad
+    ColAlign::Right,  // 9 Adicionales
+    ColAlign::Center, // 10 Vínculo
+    ColAlign::Right,  // 11 Total a cobrar
+];
+
+pub const DEFAULT_COMP_ALIGN: [ColAlign; 6] = [
+    ColAlign::Left,   // 0 Estamento
+    ColAlign::Center, // 1 Ene cub.
+    ColAlign::Center, // 2 Feb cub.
+    ColAlign::Right,  // 3 Nómina ene
+    ColAlign::Right,  // 4 Nómina feb
+    ColAlign::Right,  // 5 Diferencia
+];
+
+pub const DEFAULT_SCALE_ALIGN: [ColAlign; 6] = [
+    ColAlign::Center, // 0 Grupo
+    ColAlign::Right,  // 1 Salario básico
+    ColAlign::Right,  // 2 Antigüedad
+    ColAlign::Right,  // 3 Nocturnidad
+    ColAlign::Right,  // 4 Otros
+    ColAlign::Right,  // 5 Total escala
+];
+
+pub const DEFAULT_ACTIVITY_ALIGN: [ColAlign; 3] = [
+    ColAlign::Center, // 0 Hora
+    ColAlign::Center, // 1 Usuario
+    ColAlign::Left,   // 2 Acción
+];
+
+fn encode_aligns(aligns: &[ColAlign]) -> String {
+    aligns
+        .iter()
+        .map(|a| a.as_key())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn decode_aligns<const N: usize>(raw: &str, defaults: [ColAlign; N]) -> [ColAlign; N] {
+    let mut out = defaults;
+    for (i, part) in raw.split(',').enumerate() {
+        if i >= N {
+            break;
+        }
+        out[i] = ColAlign::from_key(part);
+    }
+    out
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preferences {
     pub theme: ThemeMode,
@@ -433,6 +523,19 @@ pub struct Preferences {
     pub density: DensityMode,
     pub text_scale: TextScale,
     pub reduce_transparency: bool,
+    pub nomina_sort_col: i32,
+    pub nomina_sort_asc: bool,
+    pub nomina_align: [ColAlign; 12],
+    pub nomina_extra_cols: u8,
+    pub comp_sort_col: i32,
+    pub comp_sort_asc: bool,
+    pub comp_align: [ColAlign; 6],
+    pub scale_sort_col: i32,
+    pub scale_sort_asc: bool,
+    pub scale_align: [ColAlign; 6],
+    pub activity_sort_col: i32,
+    pub activity_sort_asc: bool,
+    pub activity_align: [ColAlign; 3],
 }
 
 impl Default for Preferences {
@@ -443,19 +546,77 @@ impl Default for Preferences {
             density: DensityMode::Comfortable,
             text_scale: TextScale::Normal,
             reduce_transparency: false,
+            nomina_sort_col: 0,
+            nomina_sort_asc: true,
+            nomina_align: DEFAULT_NOMINA_ALIGN,
+            nomina_extra_cols: 0,
+            comp_sort_col: 0,
+            comp_sort_asc: true,
+            comp_align: DEFAULT_COMP_ALIGN,
+            scale_sort_col: 0,
+            scale_sort_asc: true,
+            scale_align: DEFAULT_SCALE_ALIGN,
+            activity_sort_col: 0,
+            activity_sort_asc: false,
+            activity_align: DEFAULT_ACTIVITY_ALIGN,
         }
     }
 }
 
 impl Preferences {
+    pub fn reset_table_prefs(&mut self, table_idx: i32) {
+        match table_idx {
+            1 => {
+                self.comp_sort_col = 0;
+                self.comp_sort_asc = true;
+                self.comp_align = DEFAULT_COMP_ALIGN;
+            }
+            2 => {
+                self.scale_sort_col = 0;
+                self.scale_sort_asc = true;
+                self.scale_align = DEFAULT_SCALE_ALIGN;
+            }
+            3 => {
+                self.activity_sort_col = 0;
+                self.activity_sort_asc = false;
+                self.activity_align = DEFAULT_ACTIVITY_ALIGN;
+            }
+            _ => {
+                self.nomina_sort_col = 0;
+                self.nomina_sort_asc = true;
+                self.nomina_align = DEFAULT_NOMINA_ALIGN;
+                self.nomina_extra_cols = 0;
+            }
+        }
+    }
+
     pub fn to_conf(&self) -> String {
         format!(
-            "theme={}\naccent={}\ndensity={}\ntext_scale={}\nreduce_transparency={}\n",
+            concat!(
+                "theme={}\naccent={}\ndensity={}\ntext_scale={}\nreduce_transparency={}\n",
+                "nomina_sort_col={}\nnomina_sort_asc={}\nnomina_align={}\nnomina_extra_cols={}\n",
+                "comp_sort_col={}\ncomp_sort_asc={}\ncomp_align={}\n",
+                "scale_sort_col={}\nscale_sort_asc={}\nscale_align={}\n",
+                "activity_sort_col={}\nactivity_sort_asc={}\nactivity_align={}\n",
+            ),
             self.theme.as_key(),
             self.accent.as_key(),
             self.density.as_key(),
             self.text_scale.as_key(),
             self.reduce_transparency,
+            self.nomina_sort_col,
+            self.nomina_sort_asc,
+            encode_aligns(&self.nomina_align),
+            self.nomina_extra_cols,
+            self.comp_sort_col,
+            self.comp_sort_asc,
+            encode_aligns(&self.comp_align),
+            self.scale_sort_col,
+            self.scale_sort_asc,
+            encode_aligns(&self.scale_align),
+            self.activity_sort_col,
+            self.activity_sort_asc,
+            encode_aligns(&self.activity_align),
         )
     }
 
@@ -471,6 +632,29 @@ impl Preferences {
                 "density" => prefs.density = DensityMode::from_key(v),
                 "text_scale" => prefs.text_scale = TextScale::from_key(v),
                 "reduce_transparency" => prefs.reduce_transparency = v.trim() == "true",
+                "nomina_sort_col" => {
+                    prefs.nomina_sort_col = v.trim().parse().unwrap_or(0).clamp(0, 11);
+                }
+                "nomina_sort_asc" => prefs.nomina_sort_asc = v.trim() != "false",
+                "nomina_align" => prefs.nomina_align = decode_aligns(v, DEFAULT_NOMINA_ALIGN),
+                "nomina_extra_cols" => {
+                    prefs.nomina_extra_cols = v.trim().parse().unwrap_or(0) & 0b0001_1111;
+                }
+                "comp_sort_col" => {
+                    prefs.comp_sort_col = v.trim().parse().unwrap_or(0).clamp(0, 5);
+                }
+                "comp_sort_asc" => prefs.comp_sort_asc = v.trim() != "false",
+                "comp_align" => prefs.comp_align = decode_aligns(v, DEFAULT_COMP_ALIGN),
+                "scale_sort_col" => {
+                    prefs.scale_sort_col = v.trim().parse().unwrap_or(0).clamp(0, 5);
+                }
+                "scale_sort_asc" => prefs.scale_sort_asc = v.trim() != "false",
+                "scale_align" => prefs.scale_align = decode_aligns(v, DEFAULT_SCALE_ALIGN),
+                "activity_sort_col" => {
+                    prefs.activity_sort_col = v.trim().parse().unwrap_or(0).clamp(0, 2);
+                }
+                "activity_sort_asc" => prefs.activity_sort_asc = v.trim() == "true",
+                "activity_align" => prefs.activity_align = decode_aligns(v, DEFAULT_ACTIVITY_ALIGN),
                 _ => {}
             }
         }
@@ -549,8 +733,11 @@ pub fn parse_reg_accent_color(reg_output: &str) -> Option<(u8, u8, u8)> {
     Some((r, g, b))
 }
 
+/// Registro permanente con los campos fijos del esquema de base de datos.
+/// El Excel se mapea siempre hacia esta estructura; la tabla nunca cambia de forma.
 #[derive(Debug, Clone)]
 pub struct WorkerRecord {
+    pub period: String,
     pub plaza: String,
     pub full_name: String,
     pub ci: String,
@@ -562,17 +749,42 @@ pub struct WorkerRecord {
     pub sex: &'static str,
     pub age_bracket: &'static str,
     pub basic_cents: i64,
+    pub seniority_years: u16,
     pub seniority_cents: i64,
-    pub night_cents: i64,
-    pub other_cents: i64,
+    pub special_conditions_cents: i64,
+    pub sium_cents: i64,
+    pub maestria_cents: i64,
+    pub teaching_cat_cents: i64,
+    pub as_doc_cents: i64,
+    pub hospitalized_patients_cents: i64,
+    pub c_espc_cents: i64,
+    pub g_elec_cents: i64,
+    pub ptes_hosp_cents: i64,
+    pub guayabo_cents: i64,
     pub reported_total_cents: Option<i64>,
     pub vacant: bool,
     pub in_mission: bool,
 }
 
 impl WorkerRecord {
+    pub fn additional_fixed_cents(&self) -> i64 {
+        self.sium_cents
+            + self.maestria_cents
+            + self.teaching_cat_cents
+            + self.as_doc_cents
+            + self.hospitalized_patients_cents
+            + self.c_espc_cents
+            + self.g_elec_cents
+            + self.ptes_hosp_cents
+            + self.guayabo_cents
+    }
+
+    pub fn additionals_total_cents(&self) -> i64 {
+        self.special_conditions_cents + self.additional_fixed_cents()
+    }
+
     pub fn computed_total_cents(&self) -> i64 {
-        self.basic_cents + self.seniority_cents + self.night_cents + self.other_cents
+        self.basic_cents + self.seniority_cents + self.additionals_total_cents()
     }
 
     pub fn total_cents(&self) -> i64 {
@@ -597,6 +809,156 @@ impl WorkerRecord {
         }
     }
 }
+
+/// Definición permanente de una columna del esquema fijo mapeada desde el Excel original.
+#[derive(Debug, Clone, Copy)]
+pub struct FixedSchemaField {
+    pub excel_header: &'static str,
+    pub db_column: &'static str,
+    pub data_type: &'static str,
+    pub role: &'static str,
+}
+
+pub const FIXED_EXCEL_COLUMNS: &[FixedSchemaField] = &[
+    FixedSchemaField {
+        excel_header: "Mes / Snapshot",
+        db_column: "period",
+        data_type: "TEXT (YYYY-MM)",
+        role: "Snapshot mensual",
+    },
+    FixedSchemaField {
+        excel_header: "Plaza",
+        db_column: "plaza",
+        data_type: "TEXT",
+        role: "Organización",
+    },
+    FixedSchemaField {
+        excel_header: "Estamento",
+        db_column: "estamento",
+        data_type: "TEXT",
+        role: "Agrupación fija",
+    },
+    FixedSchemaField {
+        excel_header: "Vínculo / Misión",
+        db_column: "vinculo / in_mission",
+        data_type: "TEXT / BOOL",
+        role: "Relación laboral",
+    },
+    FixedSchemaField {
+        excel_header: "Nombre y apellidos",
+        db_column: "nombre_apellidos",
+        data_type: "TEXT",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "Cat",
+        db_column: "categoria",
+        data_type: "TEXT",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "Grupo salarial",
+        db_column: "grupo_salarial",
+        data_type: "TEXT",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "CI",
+        db_column: "ci",
+        data_type: "TEXT (11 dígitos)",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "Cargo actual",
+        db_column: "cargo_actual",
+        data_type: "TEXT",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "Salario escala",
+        db_column: "salario_escala_cents",
+        data_type: "BIGINT (centavos)",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "Antigüedad (años)",
+        db_column: "antiguedad_anios",
+        data_type: "INTEGER",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "Antigüedad (importe)",
+        db_column: "antiguedad_cents",
+        data_type: "BIGINT (centavos)",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "Cond. lab. especiales",
+        db_column: "cond_laborales_especiales_cents",
+        data_type: "BIGINT (centavos)",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "SIUM",
+        db_column: "sium_cents",
+        data_type: "BIGINT (centavos)",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "Maestría",
+        db_column: "maestria_cents",
+        data_type: "BIGINT (centavos)",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "Categoría docente",
+        db_column: "categoria_docente_cents",
+        data_type: "BIGINT (centavos)",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "A.S. DOC",
+        db_column: "as_doc_cents",
+        data_type: "BIGINT (centavos)",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "Pacientes hosp.",
+        db_column: "pacientes_hosp_cents",
+        data_type: "BIGINT (centavos)",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "C. ESPC",
+        db_column: "c_espc_cents",
+        data_type: "BIGINT (centavos)",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "G. ELEC",
+        db_column: "g_elec_cents",
+        data_type: "BIGINT (centavos)",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "Ptes. Hosp.",
+        db_column: "ptes_hosp_cents",
+        data_type: "BIGINT (centavos)",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "Guayabo",
+        db_column: "guayabo_cents",
+        data_type: "BIGINT (centavos)",
+        role: "Excel original",
+    },
+    FixedSchemaField {
+        excel_header: "Total a cobrar",
+        db_column: "total_a_cobrar_cents",
+        data_type: "BIGINT (NULL)",
+        role: "Excel / Auditoría",
+    },
+];
 
 pub fn group_bucket_for(group: &str) -> &'static str {
     match group {
@@ -632,6 +994,7 @@ pub struct AuditItem {
     pub fix_kind: AuditFixKind,
     pub resolved: bool,
     pub ignored: bool,
+    pub ignore_reason: String,
 }
 
 impl AuditItem {
@@ -662,11 +1025,13 @@ pub fn apply_audit_fix(workers: &mut [WorkerRecord], item: &mut AuditItem) {
     }
     item.resolved = true;
     item.ignored = false;
+    item.ignore_reason.clear();
 }
 
 pub fn undo_audit_change(workers: &mut [WorkerRecord], item: &mut AuditItem) {
     if !item.resolved {
         item.ignored = false;
+        item.ignore_reason.clear();
         return;
     }
     if let Some(w) = workers.iter_mut().find(|w| w.plaza == item.plaza) {
@@ -694,6 +1059,7 @@ pub fn undo_audit_change(workers: &mut [WorkerRecord], item: &mut AuditItem) {
     }
     item.resolved = false;
     item.ignored = false;
+    item.ignore_reason.clear();
 }
 
 #[derive(Debug, Clone)]
@@ -780,11 +1146,65 @@ impl DashboardStats {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortColumn {
-    Plaza,
-    Name,
-    Estamento,
-    Group,
-    Total,
+    Plaza = 0,
+    Name = 1,
+    Ci = 2,
+    Estamento = 3,
+    Category = 4,
+    Group = 5,
+    Cargo = 6,
+    Basic = 7,
+    Seniority = 8,
+    Additionals = 9,
+    Vinculo = 10,
+    Total = 11,
+}
+
+impl SortColumn {
+    pub fn from_index(idx: i32) -> Self {
+        match idx {
+            1 => SortColumn::Name,
+            2 => SortColumn::Ci,
+            3 => SortColumn::Estamento,
+            4 => SortColumn::Category,
+            5 => SortColumn::Group,
+            6 => SortColumn::Cargo,
+            7 => SortColumn::Basic,
+            8 => SortColumn::Seniority,
+            9 => SortColumn::Additionals,
+            10 => SortColumn::Vinculo,
+            11 => SortColumn::Total,
+            _ => SortColumn::Plaza,
+        }
+    }
+}
+
+pub fn roman_group_rank(group: &str) -> u16 {
+    match group {
+        "IV" => 4,
+        "V" => 5,
+        "VI" => 6,
+        "VII" => 7,
+        "VIII" => 8,
+        "IX" => 9,
+        "X" => 10,
+        "XI" | "X1" => 11,
+        "XII" => 12,
+        "XIII" => 13,
+        "XIV" => 14,
+        "XV" => 15,
+        "XVI" => 16,
+        "XVII" => 17,
+        "XVIII" => 18,
+        "XIX" => 19,
+        "XX" => 20,
+        "XXI" => 21,
+        "XXII" => 22,
+        "XXIII" => 23,
+        "XXIV" => 24,
+        "XXV" => 25,
+        _ => 999,
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -884,12 +1304,77 @@ pub fn sort_workers(rows: &mut [&WorkerRecord], col: SortColumn, asc: bool) {
         let ord = match col {
             SortColumn::Plaza => a.plaza.cmp(&b.plaza),
             SortColumn::Name => a.full_name.to_lowercase().cmp(&b.full_name.to_lowercase()),
+            SortColumn::Ci => a.ci.cmp(&b.ci).then(a.plaza.cmp(&b.plaza)),
             SortColumn::Estamento => a.estamento.cmp(&b.estamento).then(a.plaza.cmp(&b.plaza)),
-            SortColumn::Group => a
-                .salary_group
-                .cmp(&b.salary_group)
+            SortColumn::Category => a.category.cmp(&b.category).then(a.plaza.cmp(&b.plaza)),
+            SortColumn::Group => roman_group_rank(&a.salary_group)
+                .cmp(&roman_group_rank(&b.salary_group))
+                .then(a.salary_group.cmp(&b.salary_group))
                 .then(a.plaza.cmp(&b.plaza)),
+            SortColumn::Cargo => a
+                .cargo
+                .to_lowercase()
+                .cmp(&b.cargo.to_lowercase())
+                .then(a.plaza.cmp(&b.plaza)),
+            SortColumn::Basic => a.basic_cents.cmp(&b.basic_cents),
+            SortColumn::Seniority => a.seniority_cents.cmp(&b.seniority_cents),
+            SortColumn::Additionals => a
+                .additionals_total_cents()
+                .cmp(&b.additionals_total_cents()),
+            SortColumn::Vinculo => a.vinculo.cmp(&b.vinculo).then(a.plaza.cmp(&b.plaza)),
             SortColumn::Total => a.total_cents().cmp(&b.total_cents()),
+        };
+        if asc {
+            ord
+        } else {
+            ord.reverse()
+        }
+    });
+}
+
+pub fn sort_comparison(rows: &mut [ComparisonRow], col: i32, asc: bool) {
+    rows.sort_by(|a, b| {
+        let ord = match col {
+            1 => a.jan_covered.cmp(&b.jan_covered),
+            2 => a.feb_covered.cmp(&b.feb_covered),
+            3 => a.jan_payroll_cents.cmp(&b.jan_payroll_cents),
+            4 => a.feb_payroll_cents.cmp(&b.feb_payroll_cents),
+            5 => (a.feb_payroll_cents - a.jan_payroll_cents)
+                .cmp(&(b.feb_payroll_cents - b.jan_payroll_cents)),
+            _ => a.estamento.cmp(b.estamento),
+        };
+        if asc {
+            ord
+        } else {
+            ord.reverse()
+        }
+    });
+}
+
+pub fn sort_scales(rows: &mut [&ScaleRow], col: i32, asc: bool) {
+    rows.sort_by(|a, b| {
+        let ord = match col {
+            1 => a.base_cents.cmp(&b.base_cents),
+            2 => a.seniority_cents.cmp(&b.seniority_cents),
+            3 => a.night_cents.cmp(&b.night_cents),
+            4 => a.extra_cents.cmp(&b.extra_cents),
+            5 => a.total_cents().cmp(&b.total_cents()),
+            _ => roman_group_rank(&a.group).cmp(&roman_group_rank(&b.group)),
+        };
+        if asc {
+            ord
+        } else {
+            ord.reverse()
+        }
+    });
+}
+
+pub fn sort_activity(rows: &mut [&ActivityEntry], col: i32, asc: bool) {
+    rows.sort_by(|a, b| {
+        let ord = match col {
+            1 => a.actor.to_lowercase().cmp(&b.actor.to_lowercase()),
+            2 => a.action.to_lowercase().cmp(&b.action.to_lowercase()),
+            _ => a.timestamp.cmp(&b.timestamp),
         };
         if asc {
             ord
@@ -1756,24 +2241,61 @@ pub fn demo_workers() -> Vec<WorkerRecord> {
 
     let mut rows: Vec<WorkerRecord> = seeds
         .into_iter()
-        .map(|s| WorkerRecord {
-            plaza: s.plaza.to_string(),
-            full_name: s.name.to_string(),
-            ci: s.ci.to_string(),
-            cargo: s.cargo.to_string(),
-            estamento: s.estamento.to_string(),
-            category: s.category.to_string(),
-            salary_group: s.group.to_string(),
-            vinculo: s.vinculo.to_string(),
-            sex: s.sex,
-            age_bracket: s.age,
-            basic_cents: s.basic,
-            seniority_cents: s.sen,
-            night_cents: s.night,
-            other_cents: s.other,
-            reported_total_cents: s.reported,
-            vacant: false,
-            in_mission: s.in_mission,
+        .map(|s| {
+            let seniority_years = (s.sen / 10_000).clamp(0, 45) as u16;
+            // Reparte s.other exactamente en los campos fijos del esquema Excel.
+            let rem = s.other;
+            let (sium, maestria, doc, as_doc, pac_hosp, c_espc, g_elec, ptes_hosp, guayabo) =
+                match s.estamento {
+                    "Médicos" | "Estomatólogos" => {
+                        let m = rem / 3;
+                        let after_m = rem - m;
+                        let d = after_m / 2;
+                        (0, m, d, 0, after_m - d, 0, 0, 0, 0)
+                    }
+                    "Cuadros" => {
+                        let m = rem / 2;
+                        (0, m, 0, rem - m, 0, 0, 0, 0, 0)
+                    }
+                    "Enfermería Superior" | "Enfermería Técnica" => {
+                        let si = rem / 2;
+                        (si, 0, 0, 0, 0, 0, 0, rem - si, 0)
+                    }
+                    "Tecnólogos" => {
+                        let c = rem / 2;
+                        (0, 0, 0, 0, 0, c, rem - c, 0, 0)
+                    }
+                    _ => (0, 0, 0, 0, 0, 0, 0, 0, rem),
+                };
+            WorkerRecord {
+                period: "2026-02".to_string(),
+                plaza: s.plaza.to_string(),
+                full_name: s.name.to_string(),
+                ci: s.ci.to_string(),
+                cargo: s.cargo.to_string(),
+                estamento: s.estamento.to_string(),
+                category: s.category.to_string(),
+                salary_group: s.group.to_string(),
+                vinculo: s.vinculo.to_string(),
+                sex: s.sex,
+                age_bracket: s.age,
+                basic_cents: s.basic,
+                seniority_years,
+                seniority_cents: s.sen,
+                special_conditions_cents: s.night,
+                sium_cents: sium,
+                maestria_cents: maestria,
+                teaching_cat_cents: doc,
+                as_doc_cents: as_doc,
+                hospitalized_patients_cents: pac_hosp,
+                c_espc_cents: c_espc,
+                g_elec_cents: g_elec,
+                ptes_hosp_cents: ptes_hosp,
+                guayabo_cents: guayabo,
+                reported_total_cents: s.reported,
+                vacant: false,
+                in_mission: s.in_mission,
+            }
         })
         .collect();
 
@@ -1797,6 +2319,7 @@ pub fn demo_workers() -> Vec<WorkerRecord> {
     ];
     for (plaza, cargo, estamento, category, group) in vacancies {
         rows.push(WorkerRecord {
+            period: "2026-02".to_string(),
             plaza: plaza.to_string(),
             full_name: "Vacante".to_string(),
             ci: String::new(),
@@ -1808,9 +2331,18 @@ pub fn demo_workers() -> Vec<WorkerRecord> {
             sex: "—",
             age_bracket: "—",
             basic_cents: 0,
+            seniority_years: 0,
             seniority_cents: 0,
-            night_cents: 0,
-            other_cents: 0,
+            special_conditions_cents: 0,
+            sium_cents: 0,
+            maestria_cents: 0,
+            teaching_cat_cents: 0,
+            as_doc_cents: 0,
+            hospitalized_patients_cents: 0,
+            c_espc_cents: 0,
+            g_elec_cents: 0,
+            ptes_hosp_cents: 0,
+            guayabo_cents: 0,
             reported_total_cents: None,
             vacant: true,
             in_mission: false,
@@ -1838,6 +2370,7 @@ pub fn demo_audit_items(workers: &[WorkerRecord]) -> Vec<AuditItem> {
             fix_kind: AuditFixKind::FillTotal,
             resolved: false,
             ignored: false,
+            ignore_reason: String::new(),
         },
         AuditItem {
             id: 2,
@@ -1853,6 +2386,7 @@ pub fn demo_audit_items(workers: &[WorkerRecord]) -> Vec<AuditItem> {
             fix_kind: AuditFixKind::PrependZero,
             resolved: false,
             ignored: false,
+            ignore_reason: String::new(),
         },
         AuditItem {
             id: 3,
@@ -1869,6 +2403,7 @@ pub fn demo_audit_items(workers: &[WorkerRecord]) -> Vec<AuditItem> {
             fix_kind: AuditFixKind::RecalculateSum,
             resolved: false,
             ignored: false,
+            ignore_reason: String::new(),
         },
         AuditItem {
             id: 4,
@@ -1885,6 +2420,7 @@ pub fn demo_audit_items(workers: &[WorkerRecord]) -> Vec<AuditItem> {
             fix_kind: AuditFixKind::FixGroupXi,
             resolved: false,
             ignored: false,
+            ignore_reason: String::new(),
         },
         AuditItem {
             id: 5,
@@ -1901,6 +2437,7 @@ pub fn demo_audit_items(workers: &[WorkerRecord]) -> Vec<AuditItem> {
             fix_kind: AuditFixKind::RecalculateSum,
             resolved: false,
             ignored: false,
+            ignore_reason: String::new(),
         },
     ];
 
@@ -1961,6 +2498,7 @@ pub fn demo_audit_items(workers: &[WorkerRecord]) -> Vec<AuditItem> {
             fix_kind,
             resolved: false,
             ignored: false,
+            ignore_reason: String::new(),
         });
         next_id += 1;
     }
@@ -2161,8 +2699,11 @@ pub fn compute_dashboard_stats(workers: &[WorkerRecord], audit: &[AuditItem]) ->
 
     let basic_total_cents: i64 = workers.iter().map(|w| w.basic_cents).sum();
     let seniority_total_cents: i64 = workers.iter().map(|w| w.seniority_cents).sum();
-    let night_total_cents: i64 = workers.iter().map(|w| w.night_cents).sum();
-    let other_total_cents: i64 = workers.iter().map(|w| w.other_cents).sum();
+    let night_total_cents: i64 = workers.iter().map(|w| w.special_conditions_cents).sum();
+    let other_total_cents: i64 = workers
+        .iter()
+        .map(WorkerRecord::additional_fixed_cents)
+        .sum();
     let total_payroll_cents =
         basic_total_cents + seniority_total_cents + night_total_cents + other_total_cents;
 
@@ -2251,31 +2792,58 @@ pub fn age_sex_distribution(workers: &[WorkerRecord]) -> Vec<(&'static str, usiz
         .collect()
 }
 
+pub fn build_clean_template_tsv() -> String {
+    let headers: Vec<&str> = FIXED_EXCEL_COLUMNS
+        .iter()
+        .map(|f| f.excel_header)
+        .collect();
+    let mut out = headers.join("\t");
+    out.push('\n');
+    out
+}
+
 pub fn build_demo_export_tsv(workers: &[WorkerRecord]) -> String {
-    let header = concat!(
-        "Plaza\tNombre\tCI\tCargo\tEstamento\tCategoria\tGrupo\tVinculo\tEstado\t",
-        "Basico\tAntiguedad\tNocturnidad\tOtros\tTotal\n",
-    );
-    let mut out = String::from(header);
+    let mut out = build_clean_template_tsv();
     for w in workers {
-        let _ = writeln!(
-            out,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-            w.plaza,
-            w.full_name,
-            w.ci,
-            w.cargo,
-            w.estamento,
-            w.category,
-            w.salary_group,
-            w.vinculo,
-            w.status_label(),
+        let reported = w
+            .reported_total_cents
+            .map_or_else(|| format_cents(w.total_cents()), format_cents);
+        let link = if w.in_mission {
+            format!("{} / Misión", w.vinculo)
+        } else {
+            w.vinculo.clone()
+        };
+        let row = [
+            w.period.as_str(),
+            w.plaza.as_str(),
+            w.estamento.as_str(),
+            link.as_str(),
+            w.full_name.as_str(),
+            w.category.as_str(),
+            w.salary_group.as_str(),
+            w.ci.as_str(),
+            w.cargo.as_str(),
+        ];
+        let nums = [
             format_cents(w.basic_cents),
+            w.seniority_years.to_string(),
             format_cents(w.seniority_cents),
-            format_cents(w.night_cents),
-            format_cents(w.other_cents),
-            format_cents(w.total_cents()),
-        );
+            format_cents(w.special_conditions_cents),
+            format_cents(w.sium_cents),
+            format_cents(w.maestria_cents),
+            format_cents(w.teaching_cat_cents),
+            format_cents(w.as_doc_cents),
+            format_cents(w.hospitalized_patients_cents),
+            format_cents(w.c_espc_cents),
+            format_cents(w.g_elec_cents),
+            format_cents(w.ptes_hosp_cents),
+            format_cents(w.guayabo_cents),
+            reported,
+        ];
+        out.push_str(&row.join("\t"));
+        out.push('\t');
+        out.push_str(&nums.join("\t"));
+        out.push('\n');
     }
     out
 }
@@ -2287,6 +2855,16 @@ pub fn write_demo_export(workers: &[WorkerRecord]) -> Result<PathBuf, String> {
     let path = dir.join("RH-Salud-Febrero-2026-demo.xls.tsv");
     fs::write(&path, build_demo_export_tsv(workers))
         .map_err(|e| format!("No se pudo escribir el archivo de exportación: {e}"))?;
+    Ok(path)
+}
+
+pub fn write_clean_template() -> Result<PathBuf, String> {
+    let dir = app_data_dir().join("exportaciones");
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("No se pudo crear la carpeta de exportación: {e}"))?;
+    let path = dir.join("RH-Salud-plantilla-limpia.xls.tsv");
+    fs::write(&path, build_clean_template_tsv())
+        .map_err(|e| format!("No se pudo escribir la plantilla limpia: {e}"))?;
     Ok(path)
 }
 
@@ -2517,13 +3095,25 @@ mod tests {
 
     #[test]
     fn preferences_round_trip_and_reg_parser() {
-        let prefs = Preferences {
+        let mut prefs = Preferences {
             theme: ThemeMode::Dark,
             accent: AccentPreset::Violet,
             density: DensityMode::Compact,
             text_scale: TextScale::Large,
             reduce_transparency: true,
+            nomina_sort_col: 4,
+            nomina_sort_asc: false,
+            nomina_extra_cols: 0b01011,
+            comp_sort_col: 5,
+            comp_sort_asc: false,
+            scale_sort_col: 1,
+            scale_sort_asc: false,
+            activity_sort_col: 1,
+            activity_sort_asc: true,
+            ..Preferences::default()
         };
+        prefs.nomina_align[2] = ColAlign::Left;
+        prefs.comp_align[0] = ColAlign::Center;
         assert_eq!(Preferences::from_conf(&prefs.to_conf()), prefs);
 
         let sample = concat!(
@@ -2531,5 +3121,22 @@ mod tests {
             "    AccentColor    REG_DWORD    0xffd47800\n",
         );
         assert_eq!(parse_reg_accent_color(sample), Some((0x00, 0x78, 0xd4)));
+    }
+
+    #[test]
+    fn fixed_schema_and_all_column_sorting() {
+        let workers = demo_workers();
+        assert_eq!(FIXED_EXCEL_COLUMNS.len(), 23);
+        let tpl = build_clean_template_tsv();
+        assert_eq!(tpl.trim_end().split('\t').count(), 23);
+        let mut refs: Vec<&WorkerRecord> = workers.iter().filter(|w| !w.vacant).collect();
+        sort_workers(&mut refs, SortColumn::Group, true);
+        assert!(roman_group_rank(&refs[0].salary_group) <= roman_group_rank(&refs[1].salary_group));
+        sort_workers(&mut refs, SortColumn::Ci, true);
+        assert!(refs[0].ci <= refs[1].ci);
+        sort_workers(&mut refs, SortColumn::Category, true);
+        assert!(refs[0].category <= refs[1].category);
+        sort_workers(&mut refs, SortColumn::Cargo, true);
+        assert!(refs[0].cargo.to_lowercase() <= refs[1].cargo.to_lowercase());
     }
 }

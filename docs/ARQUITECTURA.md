@@ -43,3 +43,7 @@ externas, sin datos reales fuera de la PC del usuario.
 Para el plan aprobado de operación multi-equipo (Local, Principal/Cliente con
 SQLite y base remota SQL empezando por PostgreSQL), consulta
 [Modos de trabajo](MODOS_DE_TRABAJO.md).
+
+La estructura permanente de columnas fijas (equivalente al Excel original,
+independiente de cada importación) está definida en
+[Esquema fijo de base de datos](ESQUEMA_BASE_DATOS.md).

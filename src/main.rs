@@ -10,9 +10,9 @@ use std::time::Duration;
 use slint::{Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::core::{
-    AccentPreset, ActivityEntry, AuditItem, DensityMode, NavPage, PlantillaFilter, Preferences,
-    Role, ScaleRow, Severity, SortColumn, TextScale, ThemeMode, UserAccount, WorkerRecord,
-    ACTIVE_MONTH, CATEGORIES, ESTAMENTOS, PREV_MONTH,
+    AccentPreset, ActivityEntry, AuditItem, ColAlign, DensityMode, NavPage, PlantillaFilter,
+    Preferences, Role, ScaleRow, Severity, SortColumn, TextScale, ThemeMode, UserAccount,
+    WorkerRecord, ACTIVE_MONTH, CATEGORIES, ESTAMENTOS, FIXED_EXCEL_COLUMNS, PREV_MONTH,
 };
 
 slint::include_modules!();
@@ -35,7 +35,11 @@ struct AppState {
     system_accent: Option<(u8, u8, u8)>,
     last_dark_state: bool,
     last_export_path: String,
+    last_template_path: String,
+    import_status_text: String,
     pending_resolve_id: Option<usize>,
+    pending_ignore_id: Option<usize>,
+    table_settings_target: i32,
     activity_seq: usize,
 }
 
@@ -45,6 +49,8 @@ impl AppState {
         let audit = core::demo_audit_items(&workers);
         let scales = core::demo_scales();
         let prefs = core::load_preferences();
+        let sort_col = SortColumn::from_index(prefs.nomina_sort_col);
+        let sort_asc = prefs.nomina_sort_asc;
         let system_accent = core::read_system_accent_rgb();
         let init_msg = format!("Base ficticia cargada: 47 plazas y 8 alertas en {ACTIVE_MONTH}.");
         let comp_msg = format!("Comparativo disponible: {PREV_MONTH} → {ACTIVE_MONTH}.");
@@ -62,7 +68,7 @@ impl AppState {
             ActivityEntry {
                 timestamp: "08:05".to_string(),
                 actor: "sistema".to_string(),
-                action: "Preferencias de apariencia restauradas.".to_string(),
+                action: "Preferencias de apariencia y tablas restauradas.".to_string(),
             },
         ];
 
@@ -76,15 +82,22 @@ impl AppState {
             scales,
             scale_search: String::new(),
             filter: PlantillaFilter::default(),
-            sort_col: SortColumn::Plaza,
-            sort_asc: true,
+            sort_col,
+            sort_asc,
             editing_plaza: None,
             activity,
             prefs,
             system_accent,
             last_dark_state: false,
             last_export_path: String::new(),
+            last_template_path: String::new(),
+            import_status_text: format!(
+                "Snapshot activo: {ACTIVE_MONTH} · 47 plazas mapeadas al esquema fijo \
+                 (sin archivo Excel cargado)."
+            ),
             pending_resolve_id: None,
+            pending_ignore_id: None,
+            table_settings_target: 0,
             activity_seq: 10,
         }
     }
@@ -388,7 +401,7 @@ fn sync_workers(ui: &AppWindow, state: &AppState) {
     let basic_sum: i64 = filtered.iter().map(|w| w.basic_cents).sum();
     let other_sum: i64 = filtered
         .iter()
-        .map(|w| w.seniority_cents + w.night_cents + w.other_cents)
+        .map(|w| w.seniority_cents + w.additionals_total_cents())
         .sum();
     let total_sum: i64 = filtered.iter().map(|w| w.total_cents()).sum();
 
@@ -405,9 +418,11 @@ fn sync_workers(ui: &AppWindow, state: &AppState) {
             vinculo: w.vinculo.as_str().into(),
             status: w.status_label().into(),
             basic_label: core::format_cents(w.basic_cents).into(),
+            seniority_years: i32::from(w.seniority_years),
             seniority_label: core::format_cents(w.seniority_cents).into(),
-            night_label: core::format_cents(w.night_cents).into(),
-            other_label: core::format_cents(w.other_cents).into(),
+            night_label: core::format_cents(w.special_conditions_cents).into(),
+            other_label: core::format_cents(w.additional_fixed_cents()).into(),
+            additionals_label: core::format_cents(w.additionals_total_cents()).into(),
             total_label: core::format_cents(w.total_cents()).into(),
             vacant: w.vacant,
             in_mission: w.in_mission,
@@ -429,13 +444,7 @@ fn sync_workers(ui: &AppWindow, state: &AppState) {
     ui.set_worker_vinculo_filter(state.filter.vinculo.as_str().into());
     ui.set_worker_only_mission(state.filter.only_mission);
     ui.set_worker_only_errors(state.filter.only_errors);
-    ui.set_sort_col_index(match state.sort_col {
-        SortColumn::Plaza => 0,
-        SortColumn::Name => 1,
-        SortColumn::Estamento => 2,
-        SortColumn::Group => 3,
-        SortColumn::Total => 4,
-    });
+    ui.set_sort_col_index(state.sort_col as i32);
     ui.set_sort_asc(state.sort_asc);
 
     let mut chips = Vec::new();
@@ -490,6 +499,7 @@ fn to_audit_row(a: &AuditItem, workers: &[WorkerRecord]) -> AuditRow {
         fix_label: a.fix_label.as_str().into(),
         resolved: a.resolved,
         ignored: a.ignored,
+        ignore_reason: a.ignore_reason.as_str().into(),
     }
 }
 
@@ -508,13 +518,17 @@ fn sync_audit(ui: &AppWindow, state: &AppState) {
     ui.set_audit_filter(state.audit_filter);
 }
 
-fn sync_comparison(ui: &AppWindow) {
-    let rows = core::demo_comparison();
+fn sync_comparison(ui: &AppWindow, state: &AppState) {
+    let mut rows = core::demo_comparison();
     let total_jan: i64 = rows.iter().map(|r| r.jan_payroll_cents).sum();
     let total_feb: i64 = rows.iter().map(|r| r.feb_payroll_cents).sum();
     let delta = total_feb - total_jan;
     let delta_sign = if delta > 0 { "+" } else { "" };
 
+    core::sort_comparison(&mut rows, state.prefs.comp_sort_col, state.prefs.comp_sort_asc);
+
+    ui.set_comp_sort_col(state.prefs.comp_sort_col);
+    ui.set_comp_sort_asc(state.prefs.comp_sort_asc);
     ui.set_comp_summary_delta(format!("{delta_sign}{}", core::format_cents(delta)).into());
     ui.set_comp_summary_altas("2 altas".into());
     ui.set_comp_summary_bajas("1 baja".into());
@@ -562,10 +576,20 @@ fn sync_comparison(ui: &AppWindow) {
 
 fn sync_scales(ui: &AppWindow, state: &AppState) {
     let q = state.scale_search.trim().to_lowercase();
-    let items: Vec<ScaleItem> = state
+    let mut filtered: Vec<&ScaleRow> = state
         .scales
         .iter()
         .filter(|s| q.is_empty() || s.group.to_lowercase().contains(&q))
+        .collect();
+    core::sort_scales(
+        &mut filtered,
+        state.prefs.scale_sort_col,
+        state.prefs.scale_sort_asc,
+    );
+    ui.set_scale_sort_col(state.prefs.scale_sort_col);
+    ui.set_scale_sort_asc(state.prefs.scale_sort_asc);
+    let items: Vec<ScaleItem> = filtered
+        .into_iter()
         .map(|s| ScaleItem {
             group: s.group.as_str().into(),
             base_label: core::format_cents(s.base_cents).into(),
@@ -592,9 +616,16 @@ fn sync_users_and_activity(ui: &AppWindow, state: &AppState) {
         .collect();
     ui.set_user_rows(ModelRc::new(VecModel::from(users)));
 
-    let acts: Vec<ActivityRow> = state
-        .activity
-        .iter()
+    let mut acts_ref: Vec<&ActivityEntry> = state.activity.iter().collect();
+    core::sort_activity(
+        &mut acts_ref,
+        state.prefs.activity_sort_col,
+        state.prefs.activity_sort_asc,
+    );
+    ui.set_activity_sort_col(state.prefs.activity_sort_col);
+    ui.set_activity_sort_asc(state.prefs.activity_sort_asc);
+    let acts: Vec<ActivityRow> = acts_ref
+        .into_iter()
         .map(|a| ActivityRow {
             timestamp: a.timestamp.as_str().into(),
             actor: a.actor.as_str().into(),
@@ -602,6 +633,209 @@ fn sync_users_and_activity(ui: &AppWindow, state: &AppState) {
         })
         .collect();
     ui.set_activity_rows(ModelRc::new(VecModel::from(acts)));
+}
+
+fn sync_table_settings(ui: &AppWindow, state: &AppState) {
+    let mask = state.prefs.nomina_extra_cols;
+    ui.set_col_show_cargo((mask & 1) != 0);
+    ui.set_col_show_basic((mask & 2) != 0);
+    ui.set_col_show_seniority((mask & 4) != 0);
+    ui.set_col_show_additionals((mask & 8) != 0);
+    ui.set_col_show_vinculo((mask & 16) != 0);
+
+    ui.set_nomina_align(ModelRc::new(VecModel::from(
+        state
+            .prefs
+            .nomina_align
+            .iter()
+            .map(|a| *a as i32)
+            .collect::<Vec<_>>(),
+    )));
+    ui.set_comp_align(ModelRc::new(VecModel::from(
+        state
+            .prefs
+            .comp_align
+            .iter()
+            .map(|a| *a as i32)
+            .collect::<Vec<_>>(),
+    )));
+    ui.set_scale_align(ModelRc::new(VecModel::from(
+        state
+            .prefs
+            .scale_align
+            .iter()
+            .map(|a| *a as i32)
+            .collect::<Vec<_>>(),
+    )));
+    ui.set_activity_align(ModelRc::new(VecModel::from(
+        state
+            .prefs
+            .activity_align
+            .iter()
+            .map(|a| *a as i32)
+            .collect::<Vec<_>>(),
+    )));
+
+    let target = state.table_settings_target;
+    let title = match target {
+        1 => "Ajustes de tabla — Comparativo",
+        2 => "Ajustes de tabla — Escalas IV–XXV",
+        3 => "Ajustes de tabla — Actividad",
+        _ => "Ajustes de tabla — Plantilla / Nómina",
+    };
+    ui.set_table_settings_target(target);
+    ui.set_table_settings_title(title.into());
+
+    let rows: Vec<TableSettingRow> = match target {
+        1 => {
+            let names = [
+                "Estamento",
+                "Ene cub.",
+                "Feb cub.",
+                "Nómina ene",
+                "Nómina feb",
+                "Diferencia",
+            ];
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| TableSettingRow {
+                    col_index: i as i32,
+                    name: (*n).into(),
+                    align: state.prefs.comp_align[i] as i32,
+                    is_sorted: state.prefs.comp_sort_col == i as i32,
+                    sort_asc: state.prefs.comp_sort_asc,
+                    can_toggle: false,
+                    visible: true,
+                    toggle_bit: -1,
+                })
+                .collect()
+        }
+        2 => {
+            let names = [
+                "Grupo",
+                "Salario básico",
+                "Antigüedad",
+                "Nocturnidad",
+                "Otros",
+                "Total escala",
+            ];
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| TableSettingRow {
+                    col_index: i as i32,
+                    name: (*n).into(),
+                    align: state.prefs.scale_align[i] as i32,
+                    is_sorted: state.prefs.scale_sort_col == i as i32,
+                    sort_asc: state.prefs.scale_sort_asc,
+                    can_toggle: false,
+                    visible: true,
+                    toggle_bit: -1,
+                })
+                .collect()
+        }
+        3 => {
+            let names = ["Hora", "Usuario", "Acción"];
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| TableSettingRow {
+                    col_index: i as i32,
+                    name: (*n).into(),
+                    align: state.prefs.activity_align[i] as i32,
+                    is_sorted: state.prefs.activity_sort_col == i as i32,
+                    sort_asc: state.prefs.activity_sort_asc,
+                    can_toggle: false,
+                    visible: true,
+                    toggle_bit: -1,
+                })
+                .collect()
+        }
+        _ => {
+            let cols: [(&str, i32); 12] = [
+                ("Plaza", -1),
+                ("Nombre y apellidos", -1),
+                ("CI", -1),
+                ("Estamento", -1),
+                ("Cat.", -1),
+                ("Grupo", -1),
+                ("Cargo actual", 0),
+                ("Salario escala", 1),
+                ("Antigüedad", 2),
+                ("Adicionales", 3),
+                ("Vínculo", 4),
+                ("Total a cobrar", -1),
+            ];
+            cols.iter()
+                .enumerate()
+                .map(|(i, (n, bit))| {
+                    let visible = *bit < 0 || ((mask & (1u8 << (*bit as u8))) != 0);
+                    TableSettingRow {
+                        col_index: i as i32,
+                        name: (*n).into(),
+                        align: state.prefs.nomina_align[i] as i32,
+                        is_sorted: state.sort_col as i32 == i as i32,
+                        sort_asc: state.sort_asc,
+                        can_toggle: *bit >= 0,
+                        visible,
+                        toggle_bit: *bit,
+                    }
+                })
+                .collect()
+        }
+    };
+    ui.set_table_settings_rows(ModelRc::new(VecModel::from(rows)));
+}
+
+fn sync_import_export(ui: &AppWindow, state: &AppState) {
+    let mapping: Vec<SchemaFieldRow> = FIXED_EXCEL_COLUMNS
+        .iter()
+        .map(|f| SchemaFieldRow {
+            excel_header: f.excel_header.into(),
+            db_column: f.db_column.into(),
+            data_type: f.data_type.into(),
+            role: f.role.into(),
+        })
+        .collect();
+    ui.set_import_mapping_rows(ModelRc::new(VecModel::from(mapping)));
+
+    let mut errors = 0i32;
+    let mut warnings = 0i32;
+    let err_rows: Vec<ImportErrorRow> = state
+        .audit
+        .iter()
+        .filter(|a| a.is_open())
+        .map(|a| {
+            let is_err = a.severity == Severity::Error;
+            if is_err {
+                errors += 1;
+            } else {
+                warnings += 1;
+            }
+            let (col_name, target) = match a.rule.as_str() {
+                "total-vacio" | "suma-no-cuadra" => ("Total a cobrar", "total_a_cobrar_cents"),
+                "ci-sin-cero" | "ci-duplicado" => ("CI", "ci"),
+                "grupo-invalido" => ("Grupo salarial", "grupo_salarial"),
+                _ => ("Vínculo / Misión", "vinculo"),
+            };
+            ImportErrorRow {
+                plaza: a.plaza.as_str().into(),
+                column_name: col_name.into(),
+                target_field: target.into(),
+                severity: a.severity.label().into(),
+                is_error: is_err,
+                message: a.message.as_str().into(),
+            }
+        })
+        .collect();
+
+    ui.set_import_errors_count(errors);
+    ui.set_import_warnings_count(warnings);
+    ui.set_import_error_rows(ModelRc::new(VecModel::from(err_rows)));
+    ui.set_import_status_text(state.import_status_text.as_str().into());
+    ui.set_last_export_path(state.last_export_path.as_str().into());
+    ui.set_last_template_path(state.last_template_path.as_str().into());
 }
 
 fn sync_commands(ui: &AppWindow, state: &AppState, raw_query: &str) {
@@ -668,10 +902,11 @@ fn sync_all(ui: &AppWindow, state: &mut AppState) {
     sync_dashboard(ui, state);
     sync_workers(ui, state);
     sync_audit(ui, state);
-    sync_comparison(ui);
+    sync_comparison(ui, state);
     sync_scales(ui, state);
     sync_users_and_activity(ui, state);
-    ui.set_last_export_path(state.last_export_path.as_str().into());
+    sync_table_settings(ui, state);
+    sync_import_export(ui, state);
 }
 
 fn persist_prefs(ui: &AppWindow, toast_timer: &Timer, state: &mut AppState, action: &str) {
@@ -712,10 +947,12 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 app.set_login_error("".into());
                 app.set_login_password("".into());
                 sync_all(&app, &mut st);
+                app.invoke_focus_shortcuts();
                 show_toast(&app, &timer, &format!("Bienvenido, {display}."), 4);
             } else {
                 app.set_login_error(
-                    "Credenciales no válidas. Usa admin/Admin123! o consulta/Lectura123!.".into(),
+                    "Credenciales no válidas. Usa admin / Admin123! o consulta / Lectura123!."
+                        .into(),
                 );
             }
         });
@@ -743,6 +980,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             app.set_login_username(target.into());
             app.set_login_password("".into());
             sync_all(&app, &mut st);
+            app.invoke_focus_shortcuts();
             show_toast(&app, &timer, &format!("Sesión demo iniciada: {name}."), 1);
         });
     }
@@ -762,7 +1000,12 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             app.set_command_open(false);
             app.set_worker_modal_open(false);
             app.set_audit_confirm_open(false);
+            app.set_audit_ignore_open(false);
+            app.set_table_settings_open(false);
             app.set_shortcuts_open(false);
+            app.set_login_username("admin".into());
+            app.set_login_password("Admin123!".into());
+            app.set_login_error("".into());
             sync_session(&app, &st);
             sync_users_and_activity(&app, &st);
             show_toast(&app, &timer, "Sesión cerrada.", 1);
@@ -927,20 +1170,164 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_sort_workers_by(move |col_idx| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            let col = match col_idx {
-                1 => SortColumn::Name,
-                2 => SortColumn::Estamento,
-                3 => SortColumn::Group,
-                4 => SortColumn::Total,
-                _ => SortColumn::Plaza,
-            };
+            let col = SortColumn::from_index(col_idx);
             if st.sort_col == col {
                 st.sort_asc = !st.sort_asc;
             } else {
                 st.sort_col = col;
                 st.sort_asc = true;
             }
+            st.prefs.nomina_sort_col = st.sort_col as i32;
+            st.prefs.nomina_sort_asc = st.sort_asc;
+            let _ = core::save_preferences(&st.prefs);
             sync_workers(&app, &st);
+            sync_table_settings(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_sort_comparison_by(move |col_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let c = col_idx.clamp(0, 5);
+            if st.prefs.comp_sort_col == c {
+                st.prefs.comp_sort_asc = !st.prefs.comp_sort_asc;
+            } else {
+                st.prefs.comp_sort_col = c;
+                st.prefs.comp_sort_asc = true;
+            }
+            let _ = core::save_preferences(&st.prefs);
+            sync_comparison(&app, &st);
+            sync_table_settings(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_sort_scales_by(move |col_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let c = col_idx.clamp(0, 5);
+            if st.prefs.scale_sort_col == c {
+                st.prefs.scale_sort_asc = !st.prefs.scale_sort_asc;
+            } else {
+                st.prefs.scale_sort_col = c;
+                st.prefs.scale_sort_asc = true;
+            }
+            let _ = core::save_preferences(&st.prefs);
+            sync_scales(&app, &st);
+            sync_table_settings(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_sort_activity_by(move |col_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let c = col_idx.clamp(0, 2);
+            if st.prefs.activity_sort_col == c {
+                st.prefs.activity_sort_asc = !st.prefs.activity_sort_asc;
+            } else {
+                st.prefs.activity_sort_col = c;
+                st.prefs.activity_sort_asc = true;
+            }
+            let _ = core::save_preferences(&st.prefs);
+            sync_users_and_activity(&app, &st);
+            sync_table_settings(&app, &st);
+        });
+    }
+
+    // Ajustes de tabla (tuerca: ordenación, alineación por columna y columnas visibles)
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_open_table_settings(move |table_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.table_settings_target = table_idx.clamp(0, 3);
+            sync_table_settings(&app, &st);
+            app.set_table_settings_open(true);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_set_table_col_align(move |table_idx, col_idx, align_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let align = ColAlign::from_index(align_idx);
+            let ci = col_idx.max(0) as usize;
+            match table_idx {
+                1 => {
+                    if ci < st.prefs.comp_align.len() {
+                        st.prefs.comp_align[ci] = align;
+                    }
+                }
+                2 => {
+                    if ci < st.prefs.scale_align.len() {
+                        st.prefs.scale_align[ci] = align;
+                    }
+                }
+                3 => {
+                    if ci < st.prefs.activity_align.len() {
+                        st.prefs.activity_align[ci] = align;
+                    }
+                }
+                _ => {
+                    if ci < st.prefs.nomina_align.len() {
+                        st.prefs.nomina_align[ci] = align;
+                    }
+                }
+            }
+            let _ = core::save_preferences(&st.prefs);
+            sync_table_settings(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_toggle_nomina_col(move |bit_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if (0..5).contains(&bit_idx) {
+                st.prefs.nomina_extra_cols ^= 1u8 << (bit_idx as u8);
+                let _ = core::save_preferences(&st.prefs);
+                sync_table_settings(&app, &st);
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_reset_table_settings(move |table_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.prefs.reset_table_prefs(table_idx);
+            if table_idx == 0 {
+                st.sort_col = SortColumn::from_index(st.prefs.nomina_sort_col);
+                st.sort_asc = st.prefs.nomina_sort_asc;
+            }
+            let _ = core::save_preferences(&st.prefs);
+            sync_workers(&app, &st);
+            sync_comparison(&app, &st);
+            sync_scales(&app, &st);
+            sync_users_and_activity(&app, &st);
+            sync_table_settings(&app, &st);
+            show_toast(
+                &app,
+                &timer,
+                "Ajustes de tabla restaurados por defecto.",
+                1,
+            );
         });
     }
 
@@ -975,9 +1362,18 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             app.set_wm_group("XX".into());
             app.set_wm_vinculo("Plantilla".into());
             app.set_wm_salary("".into());
+            app.set_wm_sen_years("0".into());
             app.set_wm_seniority("0.00".into());
             app.set_wm_night("0.00".into());
-            app.set_wm_other("0.00".into());
+            app.set_wm_sium("0.00".into());
+            app.set_wm_maestria("0.00".into());
+            app.set_wm_doc("0.00".into());
+            app.set_wm_as_doc("0.00".into());
+            app.set_wm_pac_hosp("0.00".into());
+            app.set_wm_c_espc("0.00".into());
+            app.set_wm_g_elec("0.00".into());
+            app.set_wm_ptes_hosp("0.00".into());
+            app.set_wm_guayabo("0.00".into());
             app.set_wm_error("".into());
             app.set_worker_modal_open(true);
         });
@@ -1017,9 +1413,18 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             app.set_wm_group(w.salary_group.as_str().into());
             app.set_wm_vinculo(w.vinculo.as_str().into());
             app.set_wm_salary(core::format_cents(w.basic_cents).into());
+            app.set_wm_sen_years(w.seniority_years.to_string().into());
             app.set_wm_seniority(core::format_cents(w.seniority_cents).into());
-            app.set_wm_night(core::format_cents(w.night_cents).into());
-            app.set_wm_other(core::format_cents(w.other_cents).into());
+            app.set_wm_night(core::format_cents(w.special_conditions_cents).into());
+            app.set_wm_sium(core::format_cents(w.sium_cents).into());
+            app.set_wm_maestria(core::format_cents(w.maestria_cents).into());
+            app.set_wm_doc(core::format_cents(w.teaching_cat_cents).into());
+            app.set_wm_as_doc(core::format_cents(w.as_doc_cents).into());
+            app.set_wm_pac_hosp(core::format_cents(w.hospitalized_patients_cents).into());
+            app.set_wm_c_espc(core::format_cents(w.c_espc_cents).into());
+            app.set_wm_g_elec(core::format_cents(w.g_elec_cents).into());
+            app.set_wm_ptes_hosp(core::format_cents(w.ptes_hosp_cents).into());
+            app.set_wm_guayabo(core::format_cents(w.guayabo_cents).into());
             app.set_wm_error("".into());
             app.set_worker_modal_open(true);
         });
@@ -1077,12 +1482,22 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 return;
             }
             let Some(basic_cents) = core::parse_cents(&app.get_wm_salary()) else {
-                app.set_wm_error("Ingresa un salario básico válido (ej. 5200.00).".into());
+                app.set_wm_error("Ingresa un salario escala válido (ej. 5200.00).".into());
                 return;
             };
+            let seniority_years: u16 = app.get_wm_sen_years().trim().parse().unwrap_or(0);
             let seniority_cents = core::parse_cents(&app.get_wm_seniority()).unwrap_or(0);
-            let night_cents = core::parse_cents(&app.get_wm_night()).unwrap_or(0);
-            let other_cents = core::parse_cents(&app.get_wm_other()).unwrap_or(0);
+            let special_conditions_cents = core::parse_cents(&app.get_wm_night()).unwrap_or(0);
+            let sium_cents = core::parse_cents(&app.get_wm_sium()).unwrap_or(0);
+            let maestria_cents = core::parse_cents(&app.get_wm_maestria()).unwrap_or(0);
+            let teaching_cat_cents = core::parse_cents(&app.get_wm_doc()).unwrap_or(0);
+            let as_doc_cents = core::parse_cents(&app.get_wm_as_doc()).unwrap_or(0);
+            let hospitalized_patients_cents =
+                core::parse_cents(&app.get_wm_pac_hosp()).unwrap_or(0);
+            let c_espc_cents = core::parse_cents(&app.get_wm_c_espc()).unwrap_or(0);
+            let g_elec_cents = core::parse_cents(&app.get_wm_g_elec()).unwrap_or(0);
+            let ptes_hosp_cents = core::parse_cents(&app.get_wm_ptes_hosp()).unwrap_or(0);
+            let guayabo_cents = core::parse_cents(&app.get_wm_guayabo()).unwrap_or(0);
 
             let est_clean = if estamento.is_empty() {
                 "Médicos".to_string()
@@ -1111,9 +1526,18 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                     w.salary_group = grp_clean;
                     w.vinculo = link_clean;
                     w.basic_cents = basic_cents;
+                    w.seniority_years = seniority_years;
                     w.seniority_cents = seniority_cents;
-                    w.night_cents = night_cents;
-                    w.other_cents = other_cents;
+                    w.special_conditions_cents = special_conditions_cents;
+                    w.sium_cents = sium_cents;
+                    w.maestria_cents = maestria_cents;
+                    w.teaching_cat_cents = teaching_cat_cents;
+                    w.as_doc_cents = as_doc_cents;
+                    w.hospitalized_patients_cents = hospitalized_patients_cents;
+                    w.c_espc_cents = c_espc_cents;
+                    w.g_elec_cents = g_elec_cents;
+                    w.ptes_hosp_cents = ptes_hosp_cents;
+                    w.guayabo_cents = guayabo_cents;
                     w.vacant = is_vacant_edit;
                 }
                 st.log_activity(format!("Plaza actualizada: {target_plaza} · {full_name}."));
@@ -1122,6 +1546,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 st.workers.insert(
                     0,
                     WorkerRecord {
+                        period: "2026-02".to_string(),
                         plaza: plaza.clone(),
                         full_name: full_name.clone(),
                         ci,
@@ -1133,9 +1558,18 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                         sex: "F",
                         age_bracket: "30–44",
                         basic_cents,
+                        seniority_years,
                         seniority_cents,
-                        night_cents,
-                        other_cents,
+                        special_conditions_cents,
+                        sium_cents,
+                        maestria_cents,
+                        teaching_cat_cents,
+                        as_doc_cents,
+                        hospitalized_patients_cents,
+                        c_espc_cents,
+                        g_elec_cents,
+                        ptes_hosp_cents,
+                        guayabo_cents,
                         reported_total_cents: None,
                         vacant: false,
                         in_mission: false,
@@ -1152,6 +1586,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             sync_dashboard(&app, &st);
             sync_workers(&app, &st);
             sync_users_and_activity(&app, &st);
+            sync_import_export(&app, &st);
             show_toast(&app, &timer, &toast_msg, 4);
         });
     }
@@ -1214,6 +1649,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                     sync_workers(&app, &st);
                     sync_audit(&app, &st);
                     sync_users_and_activity(&app, &st);
+                    sync_import_export(&app, &st);
                     show_toast(
                         &app,
                         &timer,
@@ -1228,21 +1664,50 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
-        let timer = Rc::clone(toast_timer);
-        ui.on_ignore_audit(move |id| {
+        ui.on_request_ignore_audit(move |id| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
+            if let Some(item) = st.audit.iter().find(|a| a.id == id as usize) {
+                st.pending_ignore_id = Some(id as usize);
+                app.set_audit_ignore_title(
+                    format!("Ignorar: {} ({})", item.title, item.plaza).into(),
+                );
+                app.set_audit_ignore_reason("".into());
+                app.set_audit_ignore_error("".into());
+                app.set_audit_ignore_open(true);
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_confirm_ignore_audit(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let reason = app.get_audit_ignore_reason().trim().to_string();
+            if reason.is_empty() {
+                app.set_audit_ignore_error("Escribe un motivo para ignorar esta alerta.".into());
+                return;
+            }
+            let mut st = state.borrow_mut();
+            let target_id = st.pending_ignore_id.take();
+            app.set_audit_ignore_open(false);
             let mut label = None;
-            if let Some(item) = st.audit.iter_mut().find(|a| a.id == id as usize) {
-                item.ignored = true;
-                label = Some(format!("{} ({})", item.title, item.plaza));
+            if let Some(id) = target_id {
+                if let Some(item) = st.audit.iter_mut().find(|a| a.id == id) {
+                    item.ignored = true;
+                    item.ignore_reason = reason.clone();
+                    label = Some(format!("{} ({})", item.title, item.plaza));
+                }
             }
             if let Some(desc) = label {
-                st.log_activity(format!("Alerta ignorada: {desc}."));
+                st.log_activity(format!("Alerta ignorada: {desc} · Motivo: {reason}."));
                 sync_dashboard(&app, &st);
                 sync_workers(&app, &st);
                 sync_audit(&app, &st);
                 sync_users_and_activity(&app, &st);
+                sync_import_export(&app, &st);
                 show_toast(&app, &timer, &format!("Alerta ignorada: {desc}."), 1);
             }
         });
@@ -1266,6 +1731,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 sync_workers(&app, &st);
                 sync_audit(&app, &st);
                 sync_users_and_activity(&app, &st);
+                sync_import_export(&app, &st);
                 show_toast(&app, &timer, &format!("Alerta reactivada: {desc}."), 1);
             }
         });
@@ -1297,7 +1763,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
-    // Exportación de demostración
+    // Exportación, plantilla limpia y simulación de validación al esquema fijo
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -1319,7 +1785,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 Ok(path) => {
                     let path_str = path.display().to_string();
                     st.last_export_path = path_str.clone();
-                    st.log_activity("Exportación demo generada (formato tabular).");
+                    st.log_activity("Exportación demo generada (esquema fijo completo).");
                     app.set_last_export_path(path_str.as_str().into());
                     sync_users_and_activity(&app, &st);
                     show_toast(
@@ -1331,6 +1797,58 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 }
                 Err(err) => show_toast(&app, &timer, &err, 2),
             }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_download_template_clicked(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let allowed = st.current_user().is_some_and(core::can_user_export);
+            if !allowed {
+                show_toast(&app, &timer, "No tienes permiso para exportar.", 2);
+                return;
+            }
+            match core::write_clean_template() {
+                Ok(path) => {
+                    let path_str = path.display().to_string();
+                    st.last_template_path = path_str.clone();
+                    st.log_activity("Plantilla limpia del esquema fijo generada.");
+                    app.set_last_template_path(path_str.as_str().into());
+                    sync_users_and_activity(&app, &st);
+                    show_toast(
+                        &app,
+                        &timer,
+                        &format!("Plantilla limpia lista: {path_str}"),
+                        4,
+                    );
+                }
+                Err(err) => show_toast(&app, &timer, &err, 2),
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_simulate_import_clicked(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let stats = core::compute_dashboard_stats(&st.workers, &st.audit);
+            let msg = format!(
+                "Validación simulada ({ACTIVE_MONTH}): {} filas mapeadas al esquema fijo \
+                 · {} err. · {} avisos.",
+                stats.total_plazas, stats.active_errors, stats.active_warnings
+            );
+            st.import_status_text = msg.clone();
+            st.log_activity("Simulación de importación Excel validada contra el esquema fijo.");
+            sync_import_export(&app, &st);
+            sync_users_and_activity(&app, &st);
+            show_toast(&app, &timer, &msg, 1);
         });
     }
 
@@ -1494,10 +2012,14 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         let state = Rc::clone(state);
         ui.on_close_overlays(move || {
             if let Some(app) = weak.upgrade() {
-                state.borrow_mut().editing_plaza = None;
+                let mut st = state.borrow_mut();
+                st.editing_plaza = None;
+                st.pending_ignore_id = None;
                 app.set_command_open(false);
                 app.set_worker_modal_open(false);
                 app.set_audit_confirm_open(false);
+                app.set_audit_ignore_open(false);
+                app.set_table_settings_open(false);
                 app.set_shortcuts_open(false);
             }
         });
