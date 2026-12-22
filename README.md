@@ -1,2 +1,55 @@
-# RH-Salud
-RH Salud: plantilla y nómina de salud para Windows (Rust + Slint). Datos reales nunca en el repo; solo datos ficticios de prueba.
+# RH Salud
+
+Plantilla y nómina de salud para Windows, en Rust + Slint.
+
+RH Salud convierte la base de datos Excel de plantilla/nómina en una aplicación
+de escritorio con dashboard ejecutivo, tabla de plantilla y nómina, auditoría
+automática de errores, comparativo mensual, importación de Excel y exportación
+de vuelta en el mismo formato del archivo original. Tiene acceso con usuarios
+administradores y de solo lectura; el permiso de exportación de cada lector lo
+activa o desactiva un administrador.
+
+## Privacidad
+
+**Los datos reales nunca entran en este repositorio.** Ni nombres, ni carnets,
+ni salarios, ni el Excel original, ni la base SQLite de trabajo. El repo solo
+contiene código y datos ficticios de prueba. Los datos reales viven únicamente
+en la PC donde se usa la app.
+
+## Estado
+
+Versión `0.1.0`, en desarrollo. Esta primera base trae la ventana principal
+con tema claro/oscuro, etiqueta de build visible y el núcleo con reglas de
+auditoría probadas. Las pantallas completas se portan desde el prototipo de
+Google AI Studio.
+
+## Versionado
+
+- **SemVer** (`MAJOR.MINOR.PATCH`) en `Cargo.toml`, la única fuente de verdad.
+- Etiqueta visible en la app: `RH Salud v0.1.0 · build N (commit)`, donde el
+  número de build es el run de GitHub Actions.
+- Etiquetas de Git `vX.Y.Z` para releases; `CHANGELOG.md` con `[Unreleased]`.
+- Commits con Conventional Commits (`feat:`, `fix:`, `docs:`, `ci:`...).
+
+## Compilar
+
+Requiere Rust estable. En Windows:
+
+```powershell
+cargo test
+cargo build --release
+.\target\release\rh-salud.exe
+```
+
+Cada push a `main` compila en GitHub Actions y deja un artefacto
+`rh-salud-win64-test-bundle` listo para probar en la PC.
+
+## Estilo
+
+Fluent Design 2 de Windows 11: tema claro/oscuro/automático y acento del
+sistema por defecto, con acentos propios elegibles en Ajustes, notificaciones
+y popups siguiendo el acento, y transparencias acrílicas con opción de
+reducirlas.
+
+La interfaz usa [Slint](https://slint.dev) bajo su licencia royalty-free para
+escritorio, con atribución AboutSlint en la app.

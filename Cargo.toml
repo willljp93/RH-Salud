@@ -1,0 +1,21 @@
+[package]
+name = "rh-salud"
+version = "0.1.0"
+edition = "2021"
+description = "RH Salud: plantilla y nómina de salud para Windows (Rust + Slint)"
+license-file = "LICENSE.md"
+
+[[bin]]
+name = "rh-salud"
+path = "src/main.rs"
+
+[dependencies]
+slint = "1"
+
+[build-dependencies]
+slint-build = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
