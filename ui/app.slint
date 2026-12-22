@@ -208,7 +208,7 @@ export global Theme {
 component Icon inherits Rectangle {
     in property <string> name;
     in property <length> size: 16px;
-    in property <color> color: Theme.text-muted;
+    in property <color> tint: Theme.text-muted;
     in property <length> stroke-w: 1.75px;
 
     width: size;
@@ -218,217 +218,217 @@ component Icon inherits Rectangle {
     if name == "dashboard": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z";
     }
     if name == "table": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M3 5h18v14H3zM3 10h18M9 10v9M15 10v9";
     }
     if name == "shield": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M12 2L4 5v6c0 5 3.5 9.5 8 11 4.5-1.5 8-6 8-11V5l-8-3zM12 8v5M12 16h0.01";
     }
     if name == "compare": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M4 7h15M15 3l4 4-4 4M20 17H5M9 13l-4 4 4 4";
     }
     if name == "layers": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M12 3L2 8l10 5 10-5-10-5zM2 13l10 5 10-5M2 18l10 5 10-5";
     }
     if name == "transfer": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M12 3v12M8 11l4 4 4-4M4 17v3h16v-3";
     }
     if name == "users": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM5 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1";
     }
     if name == "settings": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4";
     }
     if name == "menu": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M4 6h16M4 12h16M4 18h16";
     }
     if name == "search": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4";
     }
     if name == "help": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.2 1-1.2 1.8M12 17h0.01";
     }
     if name == "plus": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M12 5v14M5 12h14";
     }
     if name == "arrow-right": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M5 12h14M13 6l6 6-6 6";
     }
     if name == "check": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M5 12l5 5 9-10";
     }
     if name == "warning": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M12 3L2 20h20L12 3zM12 10v4M12 17h0.01";
     }
     if name == "error": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8v5M12 16h0.01";
     }
     if name == "undo": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M4 9h10a5 5 0 1 1 0 10h-2M4 9l4-4M4 9l4 4";
     }
     if name == "eye": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z";
     }
     if name == "edit": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M4 20h4l11-11-4-4L4 16v4zM13 7l4 4";
     }
     if name == "logout": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M10 4H5v16h5M15 8l4 4-4 4M19 12H9";
     }
     if name == "close": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M6 6l12 12M18 6L6 18";
     }
     if name == "sort": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M8 9l4-4 4 4M16 15l-4 4-4-4";
     }
     if name == "calendar": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M4 6h16v14H4zM8 3v4M16 3v4M4 11h16";
     }
     if name == "filter": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M3 5h18l-7 8v6l-4-2v-4L3 5z";
     }
     if name == "dollar": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M12 3v18M16 7.5c0-1.5-1.8-2.5-4-2.5s-4 1-4 2.5 1.8 2.5 4 2.5 4 1 4 2.5-1.8 2.5-4 2.5-4-1-4-2.5";
     }
     if name == "globe": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18";
     }
     if name == "briefcase": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M3 7h18v12H3zM9 7V5h6v2M3 12h18";
     }
     if name == "sun": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M4 12H2M22 12h-2";
     }
     if name == "moon": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z";
     }
     if name == "monitor": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M3 4h18v12H3zM8 20h8M12 16v4";
     }
     if name == "lock": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3";
     }
     if name == "chevron-down": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M6 9l6 6 6-6";
     }
     if name == "eye-off": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M6.5 6.8C4.4 8.2 2.8 10.3 2 12c1.5 3.3 5 6.5 10 6.5 1.8 0 3.4-.5 4.8-1.2M9.9 5.3A9.6 9.6 0 0 1 12 5c5 0 8.5 3.2 10 6.5-.5 1.1-1.3 2.3-2.4 3.4";
     }
     if name == "wrench": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.8-2.8 2.4-2.8z";
     }
     if name == "palette": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M12 3a9 9 0 0 0 0 18h1.5a2.5 2.5 0 0 0 0-5H12a2 2 0 0 1 0-4h5a4 4 0 0 0 0-8h-5zM7.5 10.5h.01M10.5 7.5h.01M15 7.5h.01";
     }
     if name == "keyboard": Path {
         width: 100%; height: 100%;
         viewbox-width: 24; viewbox-height: 24;
-        fill: transparent; stroke: root.color; stroke-width: root.stroke-w;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M19 10h.01M7 14h10";
     }
 }
@@ -512,7 +512,7 @@ component ActionBtn inherits Rectangle {
             Icon {
                 name: root.icon-name;
                 size: small ? 13px : 14px;
-                color: root.primary
+                tint: root.primary
                     ? Theme.on-accent
                     : root.danger
                         ? Theme.danger
@@ -540,7 +540,7 @@ component ActionBtn inherits Rectangle {
 component IconBtn inherits Rectangle {
     in property <string> icon-name;
     in property <color> fg: Theme.text-muted;
-    in property <string> accessible-label: "";
+    in property <string> label: "";
     callback clicked;
 
     width: 32px;
@@ -549,6 +549,8 @@ component IconBtn inherits Rectangle {
     background: ta.has-hover ? Theme.surface-hover : Theme.surface;
     border-width: 1px;
     border-color: ta.has-hover ? Theme.border-strong : Theme.border;
+    accessible-role: button;
+    accessible-label: root.label;
 
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -562,7 +564,7 @@ component IconBtn inherits Rectangle {
             Icon {
                 name: root.icon-name;
                 size: 16px;
-                color: ta.has-hover ? Theme.text : root.fg;
+                tint: ta.has-hover ? Theme.text : root.fg;
             }
         }
     }
@@ -655,7 +657,7 @@ component CheckPill inherits Rectangle {
                     name: "check";
                     size: 11px;
                     stroke-w: 2.4px;
-                    color: Theme.on-accent;
+                    tint: Theme.on-accent;
                     x: 1.5px;
                     y: 1.5px;
                 }
@@ -712,7 +714,7 @@ component NavItem inherits Rectangle {
             Icon {
                 name: root.icon-name;
                 size: 16px;
-                color: root.active ? Theme.accent : Theme.text-muted;
+                tint: root.active ? Theme.accent : Theme.text-muted;
             }
         }
 
@@ -799,7 +801,7 @@ component KpiCard inherits Rectangle {
                     Icon {
                         name: root.icon-name;
                         size: 14px;
-                        color: root.danger
+                        tint: root.danger
                             ? Theme.danger
                             : root.warning
                                 ? Theme.warn
@@ -823,7 +825,7 @@ component KpiCard inherits Rectangle {
                 Icon {
                     name: "arrow-right";
                     size: 13px;
-                    color: ta.has-hover ? Theme.accent : Theme.text-subtle;
+                    tint: ta.has-hover ? Theme.accent : Theme.text-subtle;
                 }
             }
         }
@@ -1264,7 +1266,7 @@ export component AppWindow inherits Window {
                                             spacing: 8px;
                                             VerticalLayout {
                                                 alignment: center;
-                                                Icon { name: "users"; size: 15px; color: Theme.text-subtle; }
+                                                Icon { name: "users"; size: 15px; tint: Theme.text-subtle; }
                                             }
                                             LineEdit {
                                                 horizontal-stretch: 1;
@@ -1299,7 +1301,7 @@ export component AppWindow inherits Window {
                                             spacing: 8px;
                                             VerticalLayout {
                                                 alignment: center;
-                                                Icon { name: "lock"; size: 15px; color: Theme.text-subtle; }
+                                                Icon { name: "lock"; size: 15px; tint: Theme.text-subtle; }
                                             }
                                             LineEdit {
                                                 horizontal-stretch: 1;
@@ -1332,7 +1334,7 @@ export component AppWindow inherits Window {
                                         spacing: 7px;
                                         VerticalLayout {
                                             alignment: center;
-                                            Icon { name: "error"; size: 15px; color: Theme.danger; }
+                                            Icon { name: "error"; size: 15px; tint: Theme.danger; }
                                         }
                                         Text {
                                             text: root.login-error;
@@ -1621,7 +1623,7 @@ export component AppWindow inherits Window {
                                 spacing: 6px;
                                 VerticalLayout {
                                     alignment: center;
-                                    Icon { name: "calendar"; size: 15px; color: Theme.accent; }
+                                    Icon { name: "calendar"; size: 15px; tint: Theme.accent; }
                                 }
                                 Text {
                                     text: "Mes activo: " + root.active-month + " (" + root.active-period-code + ")";
@@ -1661,7 +1663,7 @@ export component AppWindow inherits Window {
                                     spacing: 8px;
                                     VerticalLayout {
                                         alignment: center;
-                                        Icon { name: "search"; size: 14px; color: Theme.text-subtle; }
+                                        Icon { name: "search"; size: 14px; tint: Theme.text-subtle; }
                                     }
                                     Text {
                                         text: root.is-narrow ? "Buscar..." : "Buscar trabajador, CI o plaza";
@@ -1732,7 +1734,7 @@ export component AppWindow inherits Window {
 
                                     VerticalLayout {
                                         alignment: center;
-                                        Icon { name: "warning"; size: 18px; color: Theme.danger; }
+                                        Icon { name: "warning"; size: 18px; tint: Theme.danger; }
                                     }
 
                                     VerticalLayout {
@@ -2399,7 +2401,7 @@ export component AppWindow inherits Window {
                                                     spacing: 3px;
                                                     alignment: start;
                                                     Text { text: "Plaza"; font-size: Theme.font-xs; font-weight: 700; color: root.sort-col-index == 0 ? Theme.accent : Theme.text-muted; vertical-alignment: center; }
-                                                    VerticalLayout { alignment: center; Icon { name: "sort"; size: 11px; color: root.sort-col-index == 0 ? Theme.accent : Theme.text-subtle; } }
+                                                    VerticalLayout { alignment: center; Icon { name: "sort"; size: 11px; tint: root.sort-col-index == 0 ? Theme.accent : Theme.text-subtle; } }
                                                 }
                                             }
                                             TouchArea {
@@ -2410,7 +2412,7 @@ export component AppWindow inherits Window {
                                                     spacing: 3px;
                                                     alignment: start;
                                                     Text { text: "Nombre y apellidos"; font-size: Theme.font-xs; font-weight: 700; color: root.sort-col-index == 1 ? Theme.accent : Theme.text-muted; vertical-alignment: center; }
-                                                    VerticalLayout { alignment: center; Icon { name: "sort"; size: 11px; color: root.sort-col-index == 1 ? Theme.accent : Theme.text-subtle; } }
+                                                    VerticalLayout { alignment: center; Icon { name: "sort"; size: 11px; tint: root.sort-col-index == 1 ? Theme.accent : Theme.text-subtle; } }
                                                 }
                                             }
                                             Text { width: 108px; text: "CI"; font-size: Theme.font-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
@@ -2422,7 +2424,7 @@ export component AppWindow inherits Window {
                                                     spacing: 3px;
                                                     alignment: start;
                                                     Text { text: "Estamento"; font-size: Theme.font-xs; font-weight: 700; color: root.sort-col-index == 2 ? Theme.accent : Theme.text-muted; vertical-alignment: center; }
-                                                    VerticalLayout { alignment: center; Icon { name: "sort"; size: 11px; color: root.sort-col-index == 2 ? Theme.accent : Theme.text-subtle; } }
+                                                    VerticalLayout { alignment: center; Icon { name: "sort"; size: 11px; tint: root.sort-col-index == 2 ? Theme.accent : Theme.text-subtle; } }
                                                 }
                                             }
                                             Text { width: 42px; text: "Cat."; font-size: Theme.font-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; horizontal-alignment: center; }
@@ -2434,7 +2436,7 @@ export component AppWindow inherits Window {
                                                     spacing: 3px;
                                                     alignment: center;
                                                     Text { text: "Grupo"; font-size: Theme.font-xs; font-weight: 700; color: root.sort-col-index == 3 ? Theme.accent : Theme.text-muted; vertical-alignment: center; }
-                                                    VerticalLayout { alignment: center; Icon { name: "sort"; size: 11px; color: root.sort-col-index == 3 ? Theme.accent : Theme.text-subtle; } }
+                                                    VerticalLayout { alignment: center; Icon { name: "sort"; size: 11px; tint: root.sort-col-index == 3 ? Theme.accent : Theme.text-subtle; } }
                                                 }
                                             }
                                             TouchArea {
@@ -2445,7 +2447,7 @@ export component AppWindow inherits Window {
                                                     spacing: 3px;
                                                     alignment: end;
                                                     Text { text: "Calculado"; font-size: Theme.font-xs; font-weight: 700; color: root.sort-col-index == 4 ? Theme.accent : Theme.text-muted; vertical-alignment: center; }
-                                                    VerticalLayout { alignment: center; Icon { name: "sort"; size: 11px; color: root.sort-col-index == 4 ? Theme.accent : Theme.text-subtle; } }
+                                                    VerticalLayout { alignment: center; Icon { name: "sort"; size: 11px; tint: root.sort-col-index == 4 ? Theme.accent : Theme.text-subtle; } }
                                                 }
                                             }
                                             Rectangle { width: 34px; }
@@ -2727,7 +2729,7 @@ export component AppWindow inherits Window {
                                                         Icon {
                                                             name: a.resolved ? "check" : (a.is_error ? "shield" : "warning");
                                                             size: 12px;
-                                                            color: a.resolved ? Theme.ok : (a.ignored ? Theme.text-muted : (a.is_error ? Theme.danger : Theme.warn));
+                                                            tint: a.resolved ? Theme.ok : (a.ignored ? Theme.text-muted : (a.is_error ? Theme.danger : Theme.warn));
                                                         }
                                                     }
                                                     Text {
@@ -3090,7 +3092,7 @@ export component AppWindow inherits Window {
                                         alignment: start;
                                         HorizontalLayout {
                                             spacing: 8px;
-                                            VerticalLayout { alignment: center; Icon { name: "transfer"; size: 18px; color: Theme.accent; } }
+                                            VerticalLayout { alignment: center; Icon { name: "transfer"; size: 18px; tint: Theme.accent; } }
                                             Text { text: "Exportar nómina"; font-size: Theme.font-sub; font-weight: 700; color: Theme.text; }
                                         }
                                         Text {
@@ -3116,7 +3118,7 @@ export component AppWindow inherits Window {
                                             HorizontalLayout {
                                                 padding: 10px;
                                                 spacing: 8px;
-                                                VerticalLayout { alignment: center; Icon { name: "check"; size: 15px; color: Theme.ok; } }
+                                                VerticalLayout { alignment: center; Icon { name: "check"; size: 15px; tint: Theme.ok; } }
                                                 Text {
                                                     text: "Archivo generado: " + root.last-export-path;
                                                     font-size: Theme.font-xs;
@@ -3137,7 +3139,7 @@ export component AppWindow inherits Window {
                                         alignment: start;
                                         HorizontalLayout {
                                             spacing: 8px;
-                                            VerticalLayout { alignment: center; Icon { name: "shield"; size: 18px; color: Theme.info; } }
+                                            VerticalLayout { alignment: center; Icon { name: "shield"; size: 18px; tint: Theme.info; } }
                                             Text { text: "Importar Excel (Fase B)"; font-size: Theme.font-sub; font-weight: 700; color: Theme.text; }
                                         }
                                         Text {
@@ -3260,7 +3262,7 @@ export component AppWindow inherits Window {
 
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        VerticalLayout { alignment: center; Icon { name: "palette"; size: 17px; color: Theme.accent; } }
+                                        VerticalLayout { alignment: center; Icon { name: "palette"; size: 17px; tint: Theme.accent; } }
                                         Text { text: "Apariencia y personalización"; font-size: Theme.font-sub; font-weight: 700; color: Theme.text; vertical-alignment: center; }
                                     }
 
@@ -3285,7 +3287,7 @@ export component AppWindow inherits Window {
                                                     alignment: center;
                                                     HorizontalLayout {
                                                         spacing: 6px;
-                                                        VerticalLayout { alignment: center; Icon { name: "sun"; size: 15px; color: Theme.theme-mode == 0 ? Theme.accent : Theme.text-muted; } }
+                                                        VerticalLayout { alignment: center; Icon { name: "sun"; size: 15px; tint: Theme.theme-mode == 0 ? Theme.accent : Theme.text-muted; } }
                                                         Text { text: "Claro"; font-size: Theme.font-body; font-weight: 700; color: Theme.text; }
                                                     }
                                                     Text { text: "Superficies luminosas Fluent"; font-size: Theme.font-xs; color: Theme.text-muted; }
@@ -3306,7 +3308,7 @@ export component AppWindow inherits Window {
                                                     alignment: center;
                                                     HorizontalLayout {
                                                         spacing: 6px;
-                                                        VerticalLayout { alignment: center; Icon { name: "moon"; size: 15px; color: Theme.theme-mode == 1 ? Theme.accent : Theme.text-muted; } }
+                                                        VerticalLayout { alignment: center; Icon { name: "moon"; size: 15px; tint: Theme.theme-mode == 1 ? Theme.accent : Theme.text-muted; } }
                                                         Text { text: "Oscuro"; font-size: Theme.font-body; font-weight: 700; color: Theme.text; }
                                                     }
                                                     Text { text: "Menor fatiga visual"; font-size: Theme.font-xs; color: Theme.text-muted; }
@@ -3327,7 +3329,7 @@ export component AppWindow inherits Window {
                                                     alignment: center;
                                                     HorizontalLayout {
                                                         spacing: 6px;
-                                                        VerticalLayout { alignment: center; Icon { name: "monitor"; size: 15px; color: Theme.theme-mode == 2 ? Theme.accent : Theme.text-muted; } }
+                                                        VerticalLayout { alignment: center; Icon { name: "monitor"; size: 15px; tint: Theme.theme-mode == 2 ? Theme.accent : Theme.text-muted; } }
                                                         Text { text: "Automático"; font-size: Theme.font-body; font-weight: 700; color: Theme.text; }
                                                     }
                                                     Text { text: "Según el sistema operativo"; font-size: Theme.font-xs; color: Theme.text-muted; }
@@ -3452,7 +3454,7 @@ export component AppWindow inherits Window {
 
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        VerticalLayout { alignment: center; Icon { name: "keyboard"; size: 17px; color: Theme.ok; } }
+                                        VerticalLayout { alignment: center; Icon { name: "keyboard"; size: 17px; tint: Theme.ok; } }
                                         Text { text: "Atajos de teclado"; font-size: Theme.font-sub; font-weight: 700; color: Theme.text; vertical-alignment: center; }
                                     }
 
@@ -3730,7 +3732,7 @@ export component AppWindow inherits Window {
                     spacing: 8px;
                     HorizontalLayout {
                         spacing: 8px;
-                        VerticalLayout { alignment: center; Icon { name: "search"; size: 16px; color: Theme.accent; } }
+                        VerticalLayout { alignment: center; Icon { name: "search"; size: 16px; tint: Theme.accent; } }
                         LineEdit {
                             horizontal-stretch: 1;
                             height: 36px;
@@ -3825,7 +3827,7 @@ export component AppWindow inherits Window {
                     Icon {
                         name: root.toast-tone == 2 ? "error" : (root.toast-tone == 4 ? "check" : "shield");
                         size: 16px;
-                        color: root.toast-tone == 2 ? Theme.danger : (root.toast-tone == 4 ? Theme.ok : Theme.accent);
+                        tint: root.toast-tone == 2 ? Theme.danger : (root.toast-tone == 4 ? Theme.ok : Theme.accent);
                     }
                 }
                 Text {
