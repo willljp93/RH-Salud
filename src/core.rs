@@ -496,11 +496,8 @@ pub const DEFAULT_SCALE_ALIGN: [ColAlign; 6] = [
 ];
 
 // Columnas: 0 Hora, 1 Usuario, 2 Acción.
-pub const DEFAULT_ACTIVITY_ALIGN: [ColAlign; 3] = [
-    ColAlign::Center,
-    ColAlign::Center,
-    ColAlign::Left,
-];
+pub const DEFAULT_ACTIVITY_ALIGN: [ColAlign; 3] =
+    [ColAlign::Center, ColAlign::Center, ColAlign::Left];
 
 fn encode_aligns(aligns: &[ColAlign]) -> String {
     aligns
