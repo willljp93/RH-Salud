@@ -1666,11 +1666,14 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_request_ignore_audit(move |id| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            if let Some(item) = st.audit.iter().find(|a| a.id == id as usize) {
+            let found = st
+                .audit
+                .iter()
+                .find(|a| a.id == id as usize)
+                .map(|a| (a.title.clone(), a.plaza.clone()));
+            if let Some((title, plaza)) = found {
                 st.pending_ignore_id = Some(id as usize);
-                app.set_audit_ignore_title(
-                    format!("Ignorar: {} ({})", item.title, item.plaza).into(),
-                );
+                app.set_audit_ignore_title(format!("Ignorar: {title} ({plaza})").into());
                 app.set_audit_ignore_reason("".into());
                 app.set_audit_ignore_error("".into());
                 app.set_audit_ignore_open(true);
