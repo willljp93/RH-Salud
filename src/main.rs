@@ -41,13 +41,12 @@ impl AppState {
         let scales = core::demo_scales();
         let prefs = core::load_preferences();
         let system_accent = core::read_system_accent_rgb();
+        let init_msg = format!("Base ficticia cargada: 47 plazas y 8 alertas en {ACTIVE_MONTH}.");
         let activity = vec![
             ActivityEntry {
                 timestamp: "08:00".to_string(),
                 actor: "sistema".to_string(),
-                action: format!(
-                    "Base ficticia cargada: 47 plazas y 8 alertas en {ACTIVE_MONTH}."
-                ),
+                action: init_msg,
             },
             ActivityEntry {
                 timestamp: "08:05".to_string(),
@@ -437,9 +436,7 @@ fn sync_users_and_activity(ui: &AppWindow, state: &AppState) {
 }
 
 fn sync_commands(ui: &AppWindow, state: &AppState, raw_query: &str) {
-    let role = state
-        .current_user()
-        .map_or(Role::Reader, |u| u.role);
+    let role = state.current_user().map_or(Role::Reader, |u| u.role);
     let q = raw_query.trim().to_lowercase();
     let mut results = Vec::new();
 
@@ -526,13 +523,8 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_login_submitted(move |user: SharedString, pass: SharedString| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            let found = core::authenticate(&st.users, &user, &pass).map(|u| {
-                (
-                    u.username.clone(),
-                    u.display_name.clone(),
-                    u.role,
-                )
-            });
+            let found = core::authenticate(&st.users, &user, &pass)
+                .map(|u| (u.username.clone(), u.display_name.clone(), u.role));
             if let Some((uname, display, role)) = found {
                 let idx = st.users.iter().position(|u| u.username == uname);
                 st.current_user = idx;
@@ -687,9 +679,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_open_new_worker(move || {
             let Some(app) = weak.upgrade() else { return };
             let st = state.borrow();
-            let allowed = st
-                .current_user()
-                .is_some_and(core::can_user_add_worker);
+            let allowed = st.current_user().is_some_and(core::can_user_add_worker);
             if !allowed {
                 show_toast(
                     &app,
@@ -729,9 +719,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_save_new_worker(move || {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            let allowed = st
-                .current_user()
-                .is_some_and(core::can_user_add_worker);
+            let allowed = st.current_user().is_some_and(core::can_user_add_worker);
             if !allowed {
                 app.set_new_worker_open(false);
                 return;
@@ -835,15 +823,14 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_request_resolve_audit(move |id| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            if let Some(msg) = st
-                .audit
-                .iter()
-                .find(|a| a.id == id as usize)
-                .map(|a| format!("¿Marcar como resuelta la alerta «{}» ({})?", a.rule, a.plaza))
-            {
+            if let Some(item) = st.audit.iter().find(|a| a.id == id as usize) {
+                let rule = item.rule.clone();
+                let plaza = item.plaza.clone();
                 st.pending_resolve_id = Some(id as usize);
                 app.set_audit_confirm_id(id);
-                app.set_audit_confirm_text(msg.into());
+                app.set_audit_confirm_text(
+                    format!("¿Marcar como resuelta la alerta «{rule}» ({plaza})?").into(),
+                );
                 app.set_audit_confirm_open(true);
             }
         });
@@ -936,9 +923,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_export_demo_clicked(move || {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            let allowed = st
-                .current_user()
-                .is_some_and(core::can_user_export);
+            let allowed = st.current_user().is_some_and(core::can_user_export);
             if !allowed {
                 show_toast(
                     &app,
@@ -975,9 +960,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_toggle_user_export(move |username: SharedString, allowed: bool| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            let is_admin = st
-                .current_user()
-                .is_some_and(|u| u.role == Role::Admin);
+            let is_admin = st.current_user().is_some_and(|u| u.role == Role::Admin);
             if !is_admin {
                 return;
             }
