@@ -1,169 +1,2262 @@
-import { Button, AboutSlint } from "std-widgets.slint";
+import { AboutSlint, LineEdit, Palette, ScrollView } from "std-widgets.slint";
 
-component NavItem inherits Rectangle {
-    in property <string> text;
+export struct WorkerRow {
+    plaza: string,
+    full-name: string,
+    ci: string,
+    cargo: string,
+    estamento: string,
+    salary-group: string,
+    status: string,
+    total-label: string,
+    vacant: bool,
+    in-mission: bool,
+}
+
+export struct AuditRow {
+    id: int,
+    rule: string,
+    severity: string,
+    is-error: bool,
+    plaza: string,
+    worker-name: string,
+    message: string,
+    detail: string,
+    resolved: bool,
+}
+
+export struct BarItem {
+    label: string,
+    value-text: string,
+    ratio: float,
+    filter-key: string,
+    is-accent: bool,
+}
+
+export struct AgeSexRow {
+    bracket: string,
+    women: int,
+    men: int,
+    women-ratio: float,
+    men-ratio: float,
+}
+
+export struct ComparisonItem {
+    estamento: string,
+    jan-label: string,
+    feb-label: string,
+    delta-label: string,
+    jan-payroll: string,
+    feb-payroll: string,
+    positive: bool,
+    negative: bool,
+}
+
+export struct ScaleItem {
+    group: string,
+    base-label: string,
+    seniority-label: string,
+    night-label: string,
+    extra-label: string,
+    total-label: string,
+}
+
+export struct UserRow {
+    username: string,
+    display-name: string,
+    role-label: string,
+    is-admin: bool,
+    can-export: bool,
+}
+
+export struct ActivityRow {
+    timestamp: string,
+    actor: string,
+    action: string,
+}
+
+export struct CommandResult {
+    kind: string,
+    title: string,
+    subtitle: string,
+    target-page: int,
+    query: string,
+}
+
+export global Theme {
+    in-out property <int> theme-mode: 2; // 0 = Claro, 1 = Oscuro, 2 = Automático
+    in-out property <int> accent-index: 0; // 0 = Sistema
+    in-out property <color> accent: #177a52;
+    in-out property <string> accent-name: "Sistema";
+    in-out property <bool> compact: false;
+    in-out property <bool> large-text: false;
+    in-out property <bool> reduce-transparency: false;
+
+    out property <bool> is-dark: theme-mode == 1 ? true
+        : (theme-mode == 0 ? false : (Palette.color-scheme == ColorScheme.dark));
+
+    out property <color> bg: is-dark ? #0f1512 : #eef3f0;
+    out property <color> sidebar-bg: reduce-transparency
+        ? (is-dark ? #141c18 : #e1ece5)
+        : (is-dark ? #141c18e0 : #e1ece5dc);
+    out property <color> topbar-bg: reduce-transparency
+        ? (is-dark ? #131b17 : #f5f9f6)
+        : (is-dark ? #131b17e6 : #f5f9f6e2);
+    out property <color> card-bg: is-dark ? #1a2420 : #ffffff;
+    out property <color> card-alt: is-dark ? #202c27 : #f4f8f5;
+    out property <color> dialog-bg: reduce-transparency
+        ? (is-dark ? #1a2420 : #ffffff)
+        : (is-dark ? #1a2420ee : #ffffffee);
+    out property <color> border: is-dark ? #2c3d35 : #d4e2d9;
+    out property <color> text-primary: is-dark ? #f0f6f2 : #122e24;
+    out property <color> text-secondary: is-dark ? #9ec0ac : #4f6d5d;
+    out property <color> text-muted: is-dark ? #82a290 : #648070;
+
+    out property <color> accent-soft: is-dark ? accent.with-alpha(0.22) : accent.with-alpha(0.14);
+    out property <color> accent-border: accent.with-alpha(0.45);
+    out property <color> accent-text: #ffffff;
+
+    out property <color> danger-bg: is-dark ? #3a1d1f : #fdecec;
+    out property <color> danger-border: is-dark ? #703338 : #f0c0c4;
+    out property <color> danger-text: is-dark ? #ffd8db : #7e1c22;
+
+    out property <color> warn-bg: is-dark ? #3a2e16 : #fff6e0;
+    out property <color> warn-border: is-dark ? #735a24 : #ecd08a;
+    out property <color> warn-text: is-dark ? #ffe8b0 : #734c00;
+
+    out property <color> ok-bg: is-dark ? #173326 : #e2f5ea;
+    out property <color> ok-border: is-dark ? #2a6148 : #a8dabf;
+    out property <color> ok-text: is-dark ? #bcecd0 : #135638;
+
+    out property <length> pad: compact ? 12px : 18px;
+    out property <length> gap: compact ? 8px : 14px;
+    out property <length> row-h: compact ? 38px : 46px;
+    out property <length> fs-xs: large-text ? 12px : 11px;
+    out property <length> fs-sm: large-text ? 13.5px : 12px;
+    out property <length> fs-md: large-text ? 15px : 13.5px;
+    out property <length> fs-lg: large-text ? 18px : 16px;
+    out property <length> fs-xl: large-text ? 26px : 23px;
+    out property <length> fs-kpi: large-text ? 28px : 25px;
+}
+
+component Card inherits Rectangle {
+    border-radius: 12px;
+    background: Theme.card-bg;
+    border-width: 1px;
+    border-color: Theme.border;
+}
+
+component AccentButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
     in property <bool> active: false;
-    in property <bool> dark: false;
-    height: 38px;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    min-height: Theme.compact ? 30px : 34px;
+    max-height: Theme.compact ? 32px : 38px;
+    min-width: 68px;
     border-radius: 8px;
-    background: active ? (dark ? #173a2e : #dff2e6) : transparent;
+    opacity: enabled ? 1.0 : 0.45;
+    background: primary
+        ? (touch.has-hover && enabled ? Theme.accent.brighter(0.12) : Theme.accent)
+        : (danger
+            ? (touch.has-hover && enabled ? Theme.danger-bg.darker(0.06) : Theme.danger-bg)
+            : (active
+                ? Theme.accent-soft
+                : (touch.has-hover && enabled ? Theme.card-alt : Theme.card-bg)));
+    border-width: primary ? 0px : 1px;
+    border-color: danger
+        ? Theme.danger-border
+        : (active ? Theme.accent-border : Theme.border);
+    animate background { duration: 120ms; }
+
     HorizontalLayout {
         padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        alignment: center;
+        Text {
+            text: root.label;
+            font-size: Theme.fs-sm;
+            font-weight: primary || active ? 600 : 500;
+            color: primary
+                ? Theme.accent-text
+                : (danger ? Theme.danger-text : (active ? Theme.accent : Theme.text-primary));
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <int> tone: 0; // 0 neutro, 1 acento, 2 error, 3 aviso, 4 ok
+    height: 22px;
+    border-radius: 6px;
+    background: tone == 1 ? Theme.accent-soft
+        : (tone == 2 ? Theme.danger-bg
+        : (tone == 3 ? Theme.warn-bg
+        : (tone == 4 ? Theme.ok-bg : Theme.card-alt)));
+    border-width: 1px;
+    border-color: tone == 1 ? Theme.accent-border
+        : (tone == 2 ? Theme.danger-border
+        : (tone == 3 ? Theme.warn-border
+        : (tone == 4 ? Theme.ok-border : Theme.border)));
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        alignment: center;
         Text {
             text: root.text;
+            font-size: Theme.fs-xs;
+            font-weight: 600;
+            color: tone == 1 ? Theme.accent
+                : (tone == 2 ? Theme.danger-text
+                : (tone == 3 ? Theme.warn-text
+                : (tone == 4 ? Theme.ok-text : Theme.text-secondary)));
             vertical-alignment: center;
-            font-size: 14px;
-            font-weight: active ? 700 : 400;
-            color: dark ? #e8f2ec : #17352a;
         }
+    }
+}
+
+component ToggleSwitch inherits Rectangle {
+    in property <bool> checked: false;
+    in property <string> label: "";
+    callback toggled(bool);
+
+    height: 30px;
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 44px;
+                height: 24px;
+                border-radius: 12px;
+            background: checked ? Theme.accent : (Theme.is-dark ? #2d3e36 : #c9d8cf);
+            animate background { duration: 150ms; }
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: #ffffff;
+                x: checked ? 23px : 3px;
+                y: 3px;
+                animate x { duration: 140ms; easing: ease-in-out; }
+                }
+            }
+        }
+        if label != "": Text {
+            text: root.label;
+            font-size: Theme.fs-sm;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> icon-text;
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> show-badge: false;
+    in property <string> badge-text: "";
+    in property <bool> collapsed: false;
+    callback clicked;
+
+    height: Theme.compact ? 34px : 38px;
+    border-radius: 8px;
+    background: active
+        ? Theme.accent-soft
+        : (touch.has-hover ? Theme.accent.with-alpha(0.08) : transparent);
+    animate background { duration: 120ms; }
+
+    // Indicador vertical estilo Fluent Design 2
+    if active: Rectangle {
+        x: 0px;
+        y: (parent.height - 18px) / 2;
+        width: 3px;
+        height: 18px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+
+    HorizontalLayout {
+        padding-left: collapsed ? 0px : 12px;
+        padding-right: collapsed ? 0px : 10px;
+        spacing: collapsed ? 0px : 10px;
+        alignment: collapsed ? center : start;
+        Text {
+            text: root.icon-text;
+            font-size: 14px;
+            font-weight: 700;
+            color: active ? Theme.accent : Theme.text-secondary;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            width: 20px;
+        }
+        if !collapsed: Text {
+            text: root.label;
+            font-size: Theme.fs-md;
+            font-weight: active ? 700 : 500;
+            color: active ? Theme.text-primary : Theme.text-secondary;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if !collapsed && show-badge: Badge {
+            text: root.badge-text;
+            tone: 2;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
 }
 
 component KpiCard inherits Rectangle {
-    in property <string> title;
-    in property <string> value;
+    in property <string> heading;
+    in property <string> main-value;
     in property <string> detail;
-    in property <bool> dark: false;
-    min-width: 170px;
-    height: 104px;
+    in property <bool> is-alert: false;
+    callback clicked;
+
+    min-width: 150px;
+    min-height: Theme.compact ? 88px : 104px;
     border-radius: 12px;
-    background: dark ? #1a2420 : #ffffff;
+    background: touch.has-hover ? Theme.card-alt : Theme.card-bg;
     border-width: 1px;
-    border-color: dark ? #2b3d35 : #d7e5dc;
+    border-color: touch.has-hover
+        ? Theme.accent-border
+        : (is-alert ? Theme.danger-border : Theme.border);
+    animate background { duration: 120ms; }
+    animate border-color { duration: 120ms; }
+
     VerticalLayout {
-        padding: 14px;
+        padding: Theme.compact ? 12px : 15px;
         spacing: 4px;
-        Text { text: root.title; font-size: 12px; color: dark ? #9fc3ae : #5b7a68; }
-        Text { text: root.value; font-size: 26px; font-weight: 700; color: dark ? #f2f7f4 : #123528; }
-        Text { text: root.detail; font-size: 12px; color: dark ? #b9cec1 : #4d6a5b; wrap: word-wrap; }
+        HorizontalLayout {
+            Text {
+                text: root.heading;
+                font-size: Theme.fs-xs;
+                font-weight: 700;
+                color: is-alert ? Theme.danger-text : Theme.text-muted;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Text {
+                text: "→";
+                font-size: Theme.fs-xs;
+                color: touch.has-hover ? Theme.accent : Theme.text-muted;
+            }
+        }
+        Text {
+            text: root.main-value;
+            font-size: Theme.fs-kpi;
+            font-weight: 700;
+            color: is-alert ? Theme.danger-text : Theme.text-primary;
+            overflow: elide;
+        }
+        Text {
+            text: root.detail;
+            font-size: Theme.fs-xs;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component InteractiveBarRow inherits Rectangle {
+    in property <BarItem> item;
+    in property <bool> clickable: true;
+    callback selected(string);
+
+    height: Theme.compact ? 34px : 40px;
+    border-radius: 6px;
+    background: touch.has-hover && clickable ? Theme.accent.with-alpha(0.08) : transparent;
+
+    VerticalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        padding-top: 3px;
+        padding-bottom: 3px;
+        spacing: 4px;
+        HorizontalLayout {
+            Text {
+                text: item.label;
+                font-size: Theme.fs-sm;
+                color: Theme.text-primary;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Text {
+                text: item.value-text;
+                font-size: Theme.fs-sm;
+                font-weight: 600;
+                color: Theme.text-secondary;
+            }
+        }
+        track := Rectangle {
+            height: 8px;
+            border-radius: 4px;
+            background: Theme.card-alt;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                height: 8px;
+                border-radius: 4px;
+                width: track.width * item.ratio;
+                background: item.is-accent ? Theme.accent : Theme.accent.with-alpha(0.68);
+                animate width { duration: 240ms; easing: ease-out; }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.clickable;
+        mouse-cursor: clickable ? pointer : default;
+        clicked => { root.selected(item.filter-key); }
+    }
+}
+
+component AccentSwatch inherits Rectangle {
+    in property <string> label;
+    in property <color> swatch-color;
+    in property <bool> selected: false;
+    callback clicked;
+
+    min-height: 36px;
+    border-radius: 8px;
+    background: selected ? Theme.accent-soft : (touch.has-hover ? Theme.card-alt : Theme.card-bg);
+    border-width: selected ? 2px : 1px;
+    border-color: selected ? Theme.accent : Theme.border;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 8px;
+        alignment: start;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+            background: root.swatch-color;
+                border-width: 1px;
+                border-color: #00000022;
+            }
+        }
+        Text {
+            text: root.label;
+            font-size: Theme.fs-sm;
+            font-weight: selected ? 700 : 500;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
 }
 
 export component AppWindow inherits Window {
-    in property <string> build-label: "RH Salud v0.1.0 · build local";
-    in property <string> payroll-label: "249 290.00";
-    in-out property <bool> dark: false;
-
     title: "RH Salud";
-    preferred-width: 1120px;
-    preferred-height: 720px;
-    min-width: 760px;
-    min-height: 520px;
-    background: dark ? #101613 : #eef4f0;
+    icon: @image-url("../assets/rh-salud-256.png");
+    preferred-width: 1200px;
+    preferred-height: 760px;
+    min-width: 700px;
+    min-height: 540px;
+    background: Theme.bg;
 
-    HorizontalLayout {
-        // Barra lateral
-        Rectangle {
-            width: 232px;
-            background: dark ? #141d18 : #e2eee6;
+    // Estado general y metadatos
+    in property <string> build-label: "RH Salud v0.1.0 · build local";
+    in property <string> active-month: "Febrero 2026";
+    in-out property <bool> logged-in: false;
+    in-out property <int> active-page: 0;
+    in-out property <bool> sidebar-open: true;
+
+    // Usuario autenticado
+    in property <string> current-user-name: "";
+    in property <string> current-role-label: "";
+    in property <bool> is-admin: false;
+    in property <bool> can-export: false;
+
+    // Login
+    in-out property <string> login-username: "";
+    in-out property <string> login-password: "";
+    in-out property <string> login-error: "";
+
+    // KPIs Dashboard
+    in property <string> kpi-plazas: "47";
+    in property <string> kpi-plazas-detail: "44 cubiertas · 3 vacantes";
+    in property <string> kpi-unique: "41";
+    in property <string> kpi-unique-detail: "53.7 % mujeres · 3 en misión";
+    in property <string> kpi-payroll: "249 290.00";
+    in property <string> kpi-payroll-detail: "Importe ficticio de demostración";
+    in property <string> kpi-alerts: "8";
+    in property <string> kpi-alerts-detail: "7 errores · 1 aviso";
+    in property <int> active-error-count: 7;
+    in property <int> active-warning-count: 1;
+    in property <int> resolved-audit-count: 0;
+
+    // Gráficos Dashboard
+    in property <[BarItem]> chart-estamento;
+    in property <[BarItem]> chart-group;
+    in property <[BarItem]> chart-payroll;
+    in property <[AgeSexRow]> chart-age-sex;
+
+    // Plantilla / Nómina
+    in-out property <string> worker-search: "";
+    in-out property <string> worker-status-filter: "";
+    in property <string> active-filter-summary: "";
+    in property <bool> has-active-filter: false;
+    in property <[WorkerRow]> workers;
+    in property <int> filtered-workers-count: 0;
+
+    // Nuevo trabajador (modal)
+    in-out property <bool> new-worker-open: false;
+    in-out property <string> nw-plaza: "";
+    in-out property <string> nw-name: "";
+    in-out property <string> nw-ci: "";
+    in-out property <string> nw-cargo: "";
+    in-out property <string> nw-estamento: "Médicos";
+    in-out property <string> nw-group: "XX";
+    in-out property <string> nw-salary: "";
+    in-out property <string> nw-error: "";
+
+    // Auditoría
+    in-out property <int> audit-filter: 0; // 0 todas, 1 pendientes, 2 resueltas
+    in property <[AuditRow]> audit-items;
+    in-out property <bool> audit-detail-open: false;
+    in-out property <AuditRow> selected-audit;
+    in-out property <bool> audit-confirm-open: false;
+    in property <int> audit-confirm-id: 0;
+    in property <string> audit-confirm-text: "";
+
+    // Comparativo, Escalas, Importar/Exportar, Usuarios, Actividad
+    in property <[ComparisonItem]> comparison-rows;
+    in property <string> comp-summary-delta: "+9 600.00";
+    in property <string> comp-summary-altas: "2 altas";
+    in property <string> comp-summary-bajas: "1 baja";
+    in property <string> comp-summary-net: "+1 cubierta";
+
+    in-out property <string> scale-search: "";
+    in property <[ScaleItem]> scale-rows;
+
+    in property <string> last-export-path: "";
+    in property <[UserRow]> user-rows;
+    in property <[ActivityRow]> activity-rows;
+
+    // Paleta Ctrl+K y ayuda ?
+    in-out property <bool> command-open: false;
+    in-out property <string> command-query: "";
+    in property <[CommandResult]> command-results;
+    in-out property <bool> shortcuts-open: false;
+
+    // Notificación (toast)
+    in-out property <bool> toast-visible: false;
+    in property <string> toast-message: "";
+    in property <int> toast-tone: 1; // 1 acento, 2 error, 4 ok
+
+    // Callbacks
+    callback login-submitted(string, string);
+    callback demo-login(bool); // true = admin, false = lector
+    callback logout-clicked();
+    callback navigate(int);
+    callback filter-plantilla-by(string, string); // kind, value
+    callback clear-plantilla-filters();
+    callback worker-search-changed(string);
+    callback worker-status-changed(string);
+    callback open-new-worker();
+    callback cancel-new-worker();
+    callback save-new-worker();
+    callback audit-filter-changed(int);
+    callback open-audit-detail(int);
+    callback request-resolve-audit(int);
+    callback confirm-resolve-audit();
+    callback undo-audit(int);
+    callback jump-to-plaza(string);
+    callback scale-search-changed(string);
+    callback export-demo-clicked();
+    callback toggle-user-export(string, bool);
+    callback set-theme-mode(int);
+    callback set-accent-preset(int);
+    callback set-density(bool);
+    callback set-text-scale(bool);
+    callback set-reduce-transparency(bool);
+    callback command-query-changed(string);
+    callback execute-command(int, string);
+    callback dismiss-toast();
+    callback close-overlays();
+
+    out property <bool> is-narrow: root.width < 940px;
+
+    key-scope := FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close-overlays();
+                return accept;
+            }
+            if (!root.logged-in) {
+                return reject;
+            }
+            if (event.modifiers.control && (event.text == "k" || event.text == "K")) {
+                root.command-open = !root.command-open;
+                if (root.command-open) {
+                    root.command-query = "";
+                    root.command-query-changed("");
+                }
+                return accept;
+            }
+            if (event.modifiers.alt && event.text == "1") { root.navigate(0); return accept; }
+            if (event.modifiers.alt && event.text == "2") { root.navigate(1); return accept; }
+            if (event.modifiers.alt && event.text == "3") { root.navigate(2); return accept; }
+            if (event.modifiers.alt && event.text == "4") { root.navigate(3); return accept; }
+            if (event.modifiers.alt && event.text == "5") { root.navigate(4); return accept; }
+            if (event.text == "?" && !root.command-open && !root.new-worker-open && !root.audit-confirm-open) {
+                root.shortcuts-open = !root.shortcuts-open;
+                return accept;
+            }
+            return reject;
+        }
+
+        // ============ PANTALLA DE INICIO DE SESIÓN ============
+        if !root.logged-in: Rectangle {
+            background: Theme.bg;
+            // Halo ambiental sutil usando el acento actual
+            Rectangle {
+                x: parent.width * 0.65;
+                y: -80px;
+                width: 420px;
+                height: 420px;
+                border-radius: 210px;
+                background: Theme.accent.with-alpha(Theme.is-dark ? 0.14 : 0.10);
+            }
+            Rectangle {
+                x: -100px;
+                y: parent.height * 0.58;
+                width: 340px;
+                height: 340px;
+                border-radius: 170px;
+                background: Theme.accent.with-alpha(Theme.is-dark ? 0.10 : 0.08);
+            }
+
             VerticalLayout {
-                padding: 18px;
-                spacing: 8px;
+                alignment: center;
+                padding: 20px;
                 HorizontalLayout {
-                    spacing: 10px;
+                    alignment: center;
                     Rectangle {
-                        width: 42px;
-                        height: 42px;
-                        border-radius: 21px;
-                        background: #177a52;
-                        Text { text: "+"; font-size: 26px; font-weight: 700; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; }
+                        width: 430px;
+                        border-radius: 16px;
+                        background: Theme.dialog-bg;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        drop-shadow-blur: 28px;
+                        drop-shadow-color: #00000028;
+                        drop-shadow-offset-y: 10px;
+
+                        VerticalLayout {
+                            padding: 28px;
+                            spacing: 14px;
+                            HorizontalLayout {
+                                spacing: 14px;
+                                alignment: start;
+                                Image {
+                                    source: @image-url("../assets/rh-salud-128.png");
+                                    width: 60px;
+                                    height: 60px;
+                                    image-fit: contain;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 2px;
+                                    Text {
+                                        text: "RH Salud";
+                                        font-size: 24px;
+                                        font-weight: 700;
+                                        color: Theme.text-primary;
+                                    }
+                                    Text {
+                                        text: "Plantilla y nómina · " + root.active-month;
+                                        font-size: Theme.fs-sm;
+                                        color: Theme.text-secondary;
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: "Acceso de demostración con datos 100 % ficticios. Ningún dato real se guarda en este repositorio.";
+                                font-size: Theme.fs-sm;
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text { text: "Usuario"; font-size: Theme.fs-sm; font-weight: 600; color: Theme.text-primary; }
+                                LineEdit {
+                                    text <=> root.login-username;
+                                    placeholder-text: "admin o lector";
+                                    accepted => { root.login-submitted(root.login-username, root.login-password); }
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text { text: "Contraseña"; font-size: Theme.fs-sm; font-weight: 600; color: Theme.text-primary; }
+                                LineEdit {
+                                    text <=> root.login-password;
+                                    input-type: password;
+                                    placeholder-text: "Contraseña de demostración";
+                                    accepted => { root.login-submitted(root.login-username, root.login-password); }
+                                }
+                            }
+
+                            if root.login-error != "": Rectangle {
+                                border-radius: 8px;
+                                background: Theme.danger-bg;
+                                border-width: 1px;
+                                border-color: Theme.danger-border;
+                                HorizontalLayout {
+                                    padding: 10px;
+                                    Text {
+                                        text: root.login-error;
+                                        font-size: Theme.fs-sm;
+                                        color: Theme.danger-text;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
+                            AccentButton {
+                                label: "Iniciar sesión";
+                                primary: true;
+                                clicked => { root.login-submitted(root.login-username, root.login-password); }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.border; }
+
+                            Text {
+                                text: "Acceso rápido (datos ficticios):";
+                                font-size: Theme.fs-xs;
+                                font-weight: 600;
+                                color: Theme.text-muted;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                AccentButton {
+                                    label: "Admin (admin)";
+                                    horizontal-stretch: 1;
+                                    clicked => { root.demo-login(true); }
+                                }
+                                AccentButton {
+                                    label: "Solo lectura (lector)";
+                                    horizontal-stretch: 1;
+                                    clicked => { root.demo-login(false); }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                Text {
+                                    text: root.build-label;
+                                    font-size: Theme.fs-xs;
+                                    color: Theme.text-muted;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                AccentButton {
+                                    label: Theme.is-dark ? "Claro" : "Oscuro";
+                                    clicked => { root.set-theme-mode(Theme.is-dark ? 0 : 1); }
+                                }
+                            }
+                        }
                     }
-                    VerticalLayout {
-                        Text { text: "RH Salud"; font-size: 20px; font-weight: 700; color: dark ? #f2f7f4 : #123528; }
-                        Text { text: "Plantilla y nómina"; font-size: 12px; color: dark ? #9fc3ae : #5b7a68; }
-                    }
-                }
-                Rectangle { height: 14px; }
-                NavItem { text: "Dashboard"; active: true; dark: root.dark; }
-                NavItem { text: "Plantilla / Nómina"; dark: root.dark; }
-                NavItem { text: "Auditoría"; dark: root.dark; }
-                NavItem { text: "Comparativo"; dark: root.dark; }
-                NavItem { text: "Importar / Exportar"; dark: root.dark; }
-                NavItem { text: "Usuarios"; dark: root.dark; }
-                NavItem { text: "Ajustes"; dark: root.dark; }
-                Rectangle { vertical-stretch: 1; }
-                Button {
-                    text: dark ? "Tema claro" : "Tema oscuro";
-                    clicked => { root.dark = !root.dark; }
-                }
-                Text {
-                    text: root.build-label;
-                    font-size: 11px;
-                    color: dark ? #8fb09c : #64806f;
-                    wrap: word-wrap;
                 }
             }
         }
 
-        // Contenido
-        VerticalLayout {
-            padding: 24px;
-            spacing: 16px;
-            HorizontalLayout {
-                VerticalLayout {
-                    Text { text: "Dashboard ejecutivo"; font-size: 26px; font-weight: 700; color: dark ? #f2f7f4 : #123528; }
-                    Text { text: "Febrero 2026 · datos ficticios de demostración"; font-size: 13px; color: dark ? #9fc3ae : #5b7a68; }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                Button { text: "Nuevo trabajador"; primary: true; }
-            }
-
-            Rectangle {
-                height: 52px;
-                border-radius: 10px;
-                background: dark ? #3a1d1d : #fdecec;
+        // ============ APLICACIÓN PRINCIPAL ============
+        if root.logged-in: HorizontalLayout {
+            // BARRA LATERAL (colapsable en ventana estrecha)
+            if (!root.is-narrow || root.sidebar-open): Rectangle {
+                width: root.is-narrow ? 210px : (root.sidebar-open ? 236px : 66px);
+                background: Theme.sidebar-bg;
                 border-width: 1px;
-                border-color: dark ? #6e3434 : #f3c2c2;
-                HorizontalLayout {
-                    padding: 14px;
-                    spacing: 12px;
-                    Text {
-                        text: "Calidad crítica: 7 errores pendientes de auditoría.";
-                        vertical-alignment: center;
-                        font-size: 14px;
-                        color: dark ? #ffd7d7 : #7a1f1f;
-                        horizontal-stretch: 1;
-                        wrap: word-wrap;
-                    }
-                    Button { text: "Ver auditoría"; }
-                }
-            }
+                border-color: Theme.border;
+                animate width { duration: 160ms; easing: ease-out; }
 
-            HorizontalLayout {
-                spacing: 14px;
-                KpiCard { title: "PLAZAS"; value: "47"; detail: "44 cubiertas · 3 vacantes"; dark: root.dark; horizontal-stretch: 1; }
-                KpiCard { title: "PERSONAS ÚNICAS"; value: "41"; detail: "53.5 % mujeres · 3 en misión"; dark: root.dark; horizontal-stretch: 1; }
-                KpiCard { title: "NÓMINA DEL MES"; value: root.payroll-label; detail: "Importe ficticio de demostración"; dark: root.dark; horizontal-stretch: 1; }
-                KpiCard { title: "ALERTAS"; value: "8"; detail: "7 errores · 1 aviso"; dark: root.dark; horizontal-stretch: 1; }
-            }
-
-            Rectangle {
-                vertical-stretch: 1;
-                border-radius: 12px;
-                background: dark ? #1a2420 : #ffffff;
-                border-width: 1px;
-                border-color: dark ? #2b3d35 : #d7e5dc;
                 VerticalLayout {
-                    padding: 18px;
-                    spacing: 8px;
-                    Text { text: "Primera compilación en GitHub"; font-size: 17px; font-weight: 700; color: dark ? #f2f7f4 : #123528; }
-                    Text {
-                        text: "Esta es la base Rust + Slint de RH Salud: ventana, tema claro/oscuro, etiqueta de build y núcleo con reglas de auditoría probadas. Las pantallas completas se portan desde el prototipo de AI Studio; los datos reales nunca entran al repositorio.";
-                        font-size: 14px;
-                        color: dark ? #c4d8cb : #3d5a4b;
-                        wrap: word-wrap;
-                    }
-                    Rectangle { vertical-stretch: 1; }
+                    padding: root.sidebar-open || root.is-narrow ? 14px : 10px;
+                    spacing: 6px;
+
                     HorizontalLayout {
-                        AboutSlint { width: 150px; height: 44px; }
-                        Rectangle { horizontal-stretch: 1; }
-                        Text {
-                            text: root.build-label;
-                            font-size: 12px;
-                            color: dark ? #8fb09c : #64806f;
-                            vertical-alignment: center;
+                        spacing: 10px;
+                        alignment: root.sidebar-open || root.is-narrow ? start : center;
+                        Image {
+                            source: @image-url("../assets/rh-salud-128.png");
+                            width: 40px;
+                            height: 40px;
+                            image-fit: contain;
+                        }
+                        if root.sidebar-open || root.is-narrow: VerticalLayout {
+                            alignment: center;
+                            Text {
+                                text: "RH Salud";
+                                font-size: 18px;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                            }
+                            Text {
+                                text: root.active-month;
+                                font-size: Theme.fs-xs;
+                                font-weight: 600;
+                                color: Theme.accent;
+                            }
                         }
                     }
+
+                    Rectangle { height: 6px; }
+
+                    NavItem {
+                        icon-text: "⌂";
+                        label: "Dashboard";
+                        active: root.active-page == 0;
+                        collapsed: !root.sidebar-open && !root.is-narrow;
+                        clicked => { root.navigate(0); }
+                    }
+                    NavItem {
+                        icon-text: "☰";
+                        label: "Plantilla / Nómina";
+                        active: root.active-page == 1;
+                        collapsed: !root.sidebar-open && !root.is-narrow;
+                        clicked => { root.navigate(1); }
+                    }
+                    NavItem {
+                        icon-text: "!";
+                        label: "Auditoría";
+                        active: root.active-page == 2;
+                        show-badge: root.active-error-count + root.active-warning-count > 0;
+                        badge-text: root.kpi-alerts;
+                        collapsed: !root.sidebar-open && !root.is-narrow;
+                        clicked => { root.navigate(2); }
+                    }
+                    NavItem {
+                        icon-text: "⇄";
+                        label: "Comparativo";
+                        active: root.active-page == 3;
+                        collapsed: !root.sidebar-open && !root.is-narrow;
+                        clicked => { root.navigate(3); }
+                    }
+                    NavItem {
+                        icon-text: "≡";
+                        label: "Escalas IV–XXV";
+                        active: root.active-page == 4;
+                        collapsed: !root.sidebar-open && !root.is-narrow;
+                        clicked => { root.navigate(4); }
+                    }
+                    // El lector no ve Importar/Exportar ni Usuarios
+                    if root.is-admin: NavItem {
+                        icon-text: "⇅";
+                        label: "Importar / Exportar";
+                        active: root.active-page == 5;
+                        collapsed: !root.sidebar-open && !root.is-narrow;
+                        clicked => { root.navigate(5); }
+                    }
+                    if root.is-admin: NavItem {
+                        icon-text: "☺";
+                        label: "Usuarios";
+                        active: root.active-page == 6;
+                        collapsed: !root.sidebar-open && !root.is-narrow;
+                        clicked => { root.navigate(6); }
+                    }
+                    NavItem {
+                        icon-text: "⚙";
+                        label: "Ajustes";
+                        active: root.active-page == 7;
+                        collapsed: !root.sidebar-open && !root.is-narrow;
+                        clicked => { root.navigate(7); }
+                    }
+
+                    Rectangle { vertical-stretch: 1; }
+
+                    if root.sidebar-open || root.is-narrow: Rectangle {
+                        border-radius: 10px;
+                        background: Theme.card-bg.with-alpha(Theme.reduce-transparency ? 1.0 : 0.72);
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 4px;
+                            Text {
+                                text: root.current-user-name;
+                                font-size: Theme.fs-sm;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                                overflow: elide;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                Badge {
+                                    text: root.current-role-label;
+                                    tone: root.is-admin ? 1 : 0;
+                                }
+                            }
+                            AccentButton {
+                                label: "Cerrar sesión";
+                                clicked => { root.logout-clicked(); }
+                            }
+                        }
+                    }
+
+                    if root.sidebar-open || root.is-narrow: Text {
+                        text: root.build-label;
+                        font-size: 10.5px;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            // ÁREA PRINCIPAL
+            VerticalLayout {
+                horizontal-stretch: 1;
+
+                // BARRA SUPERIOR
+                Rectangle {
+                    height: 54px;
+                    background: Theme.topbar-bg;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 10px;
+                        alignment: start;
+
+                        AccentButton {
+                            label: "☰";
+                            min-width: 36px;
+                            clicked => { root.sidebar-open = !root.sidebar-open; }
+                        }
+
+                        Text {
+                            text: root.active-page == 0 ? "Dashboard ejecutivo"
+                                : (root.active-page == 1 ? "Plantilla / Nómina"
+                                : (root.active-page == 2 ? "Auditoría de calidad"
+                                : (root.active-page == 3 ? "Comparativo mensual"
+                                : (root.active-page == 4 ? "Escalas salariales IV–XXV"
+                                : (root.active-page == 5 ? "Importar / Exportar"
+                                : (root.active-page == 6 ? "Usuarios y permisos"
+                                : "Ajustes y apariencia"))))));
+                            font-size: Theme.fs-lg;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+
+                        Badge {
+                            text: root.active-month;
+                            tone: 1;
+                        }
+
+                        if !root.is-narrow: AccentButton {
+                            label: "Buscar (Ctrl+K)";
+                            clicked => {
+                                root.command-open = true;
+                                root.command-query = "";
+                                root.command-query-changed("");
+                            }
+                        }
+
+                        AccentButton {
+                            label: "?";
+                            min-width: 34px;
+                            clicked => { root.shortcuts-open = !root.shortcuts-open; }
+                        }
+
+                        if root.is-narrow && !root.sidebar-open: AccentButton {
+                            label: "Salir";
+                            clicked => { root.logout-clicked(); }
+                        }
+                    }
+                }
+
+                // CONTENIDO DESPLAZABLE POR PANTALLA
+                ScrollView {
+                    vertical-stretch: 1;
+                    horizontal-stretch: 1;
+
+                    VerticalLayout {
+                        padding: Theme.pad;
+                        spacing: Theme.gap;
+
+                        // ============ 0: DASHBOARD ============
+                        if root.active-page == 0: VerticalLayout {
+                            spacing: Theme.gap;
+
+                            HorizontalLayout {
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    Text {
+                                        text: root.active-month + " · datos ficticios de demostración";
+                                        font-size: Theme.fs-sm;
+                                        color: Theme.text-secondary;
+                                        wrap: word-wrap;
+                                    }
+                                    Text {
+                                        text: root.build-label + " · Rol: " + root.current-role-label;
+                                        font-size: Theme.fs-xs;
+                                        color: Theme.text-muted;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                if root.is-admin: AccentButton {
+                                    label: "+ Nuevo trabajador";
+                                    primary: true;
+                                    clicked => { root.open-new-worker(); }
+                                }
+                            }
+
+                            // Aviso «Calidad crítica» a ancho completo sin tapar el botón
+                            if root.active-error-count > 0: Rectangle {
+                                border-radius: 10px;
+                                background: Theme.danger-bg;
+                                border-width: 1px;
+                                border-color: Theme.danger-border;
+                                min-height: 56px;
+
+                                HorizontalLayout {
+                                    padding: 14px;
+                                    spacing: 14px;
+                                    Text {
+                                        text: "Calidad crítica: " + root.active-error-count + " errores pendientes de auditoría.";
+                                        font-size: Theme.fs-md;
+                                        font-weight: 600;
+                                        color: Theme.danger-text;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        wrap: word-wrap;
+                                    }
+                                    AccentButton {
+                                        label: "Ver auditoría";
+                                        danger: true;
+                                        min-width: 118px;
+                                        clicked => { root.navigate(2); }
+                                    }
+                                }
+                            }
+
+                            if root.active-error-count == 0: Rectangle {
+                                border-radius: 10px;
+                                background: Theme.ok-bg;
+                                border-width: 1px;
+                                border-color: Theme.ok-border;
+                                min-height: 48px;
+                                HorizontalLayout {
+                                    padding: 12px;
+                                    Text {
+                                        text: "Calidad controlada: no quedan errores críticos pendientes en este período.";
+                                        font-size: Theme.fs-md;
+                                        font-weight: 600;
+                                        color: Theme.ok-text;
+                                        vertical-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
+                            // KPIs responsivos (4 en fila o 2x2 en ventana estrecha)
+                            if !root.is-narrow: HorizontalLayout {
+                                spacing: 12px;
+                                KpiCard {
+                                    heading: "PLAZAS";
+                                    main-value: root.kpi-plazas;
+                                    detail: root.kpi-plazas-detail;
+                                    horizontal-stretch: 1;
+                                    clicked => { root.filter-plantilla-by("status", ""); }
+                                }
+                                KpiCard {
+                                    heading: "PERSONAS ÚNICAS";
+                                    main-value: root.kpi-unique;
+                                    detail: root.kpi-unique-detail;
+                                    horizontal-stretch: 1;
+                                    clicked => { root.filter-plantilla-by("status", "Cubiertas"); }
+                                }
+                                KpiCard {
+                                    heading: "NÓMINA DEL MES";
+                                    main-value: root.kpi-payroll;
+                                    detail: root.kpi-payroll-detail;
+                                    horizontal-stretch: 1;
+                                    clicked => { root.filter-plantilla-by("status", "Cubiertas"); }
+                                }
+                                KpiCard {
+                                    heading: "ALERTAS";
+                                    main-value: root.kpi-alerts;
+                                    detail: root.kpi-alerts-detail;
+                                    is-alert: root.active-error-count > 0;
+                                    horizontal-stretch: 1;
+                                    clicked => { root.navigate(2); }
+                                }
+                            }
+
+                            if root.is-narrow: VerticalLayout {
+                                spacing: 10px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    KpiCard {
+                                        heading: "PLAZAS";
+                                        main-value: root.kpi-plazas;
+                                        detail: root.kpi-plazas-detail;
+                                        horizontal-stretch: 1;
+                                        clicked => { root.filter-plantilla-by("status", ""); }
+                                    }
+                                    KpiCard {
+                                        heading: "PERSONAS ÚNICAS";
+                                        main-value: root.kpi-unique;
+                                        detail: root.kpi-unique-detail;
+                                        horizontal-stretch: 1;
+                                        clicked => { root.filter-plantilla-by("status", "Cubiertas"); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    KpiCard {
+                                        heading: "NÓMINA DEL MES";
+                                        main-value: root.kpi-payroll;
+                                        detail: root.kpi-payroll-detail;
+                                        horizontal-stretch: 1;
+                                        clicked => { root.filter-plantilla-by("status", "Cubiertas"); }
+                                    }
+                                    KpiCard {
+                                        heading: "ALERTAS";
+                                        main-value: root.kpi-alerts;
+                                        detail: root.kpi-alerts-detail;
+                                        is-alert: root.active-error-count > 0;
+                                        horizontal-stretch: 1;
+                                        clicked => { root.navigate(2); }
+                                    }
+                                }
+                            }
+
+                            // Gráficos (2x2 en ancho, 1x4 en estrecho)
+                            if !root.is-narrow: HorizontalLayout {
+                                spacing: Theme.gap;
+                                Card {
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        padding: Theme.pad;
+                                        spacing: 8px;
+                                        Text { text: "Por estamento (clic filtra Plantilla)"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; }
+                                        for item in root.chart-estamento: InteractiveBarRow {
+                                            item: item;
+                                            selected(k) => { root.filter-plantilla-by("estamento", k); }
+                                        }
+                                    }
+                                }
+                                Card {
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        padding: Theme.pad;
+                                        spacing: 8px;
+                                        Text { text: "Por grupo salarial (clic filtra Plantilla)"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; }
+                                        for item in root.chart-group: InteractiveBarRow {
+                                            item: item;
+                                            selected(k) => { root.filter-plantilla-by("group", k); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if root.is-narrow: VerticalLayout {
+                                spacing: Theme.gap;
+                                Card {
+                                    VerticalLayout {
+                                        padding: Theme.pad;
+                                        spacing: 8px;
+                                        Text { text: "Por estamento (clic filtra Plantilla)"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; }
+                                        for item in root.chart-estamento: InteractiveBarRow {
+                                            item: item;
+                                            selected(k) => { root.filter-plantilla-by("estamento", k); }
+                                        }
+                                    }
+                                }
+                                Card {
+                                    VerticalLayout {
+                                        padding: Theme.pad;
+                                        spacing: 8px;
+                                        Text { text: "Por grupo salarial (clic filtra Plantilla)"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; }
+                                        for item in root.chart-group: InteractiveBarRow {
+                                            item: item;
+                                            selected(k) => { root.filter-plantilla-by("group", k); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if !root.is-narrow: HorizontalLayout {
+                                spacing: Theme.gap;
+                                Card {
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        padding: Theme.pad;
+                                        spacing: 8px;
+                                        Text { text: "Desglose de nómina (" + root.kpi-payroll + ")"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; }
+                                        for item in root.chart-payroll: InteractiveBarRow {
+                                            item: item;
+                                            clickable: false;
+                                        }
+                                    }
+                                }
+                                Card {
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        padding: Theme.pad;
+                                        spacing: 8px;
+                                        HorizontalLayout {
+                                            Text { text: "Edad y sexo (personas únicas)"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; horizontal-stretch: 1; }
+                                            Badge { text: "M"; tone: 1; }
+                                            Rectangle { width: 4px; }
+                                            Badge { text: "H"; tone: 0; }
+                                        }
+                                        for row in root.chart-age-sex: Rectangle {
+                                            height: Theme.compact ? 38px : 44px;
+                                            border-radius: 6px;
+                                            background: age-touch.has-hover ? Theme.accent.with-alpha(0.08) : transparent;
+                                            VerticalLayout {
+                                                padding-left: 6px;
+                                                padding-right: 6px;
+                                                spacing: 3px;
+                                                HorizontalLayout {
+                                                    Text { text: row.bracket + " años"; font-size: Theme.fs-sm; color: Theme.text-primary; horizontal-stretch: 1; }
+                                                    Text { text: row.women + " M · " + row.men + " H"; font-size: Theme.fs-xs; color: Theme.text-secondary; }
+                                                }
+                                                f-track := Rectangle {
+                                                    height: 6px;
+                                                    border-radius: 3px;
+                                                    background: Theme.card-alt;
+                                                    Rectangle {
+                                                        x: 0px; y: 0px; height: 6px; border-radius: 3px;
+                                                        width: f-track.width * row.women-ratio;
+                                                        background: Theme.accent;
+                                                    }
+                                                }
+                                                m-track := Rectangle {
+                                                    height: 6px;
+                                                    border-radius: 3px;
+                                                    background: Theme.card-alt;
+                                                    Rectangle {
+                                                        x: 0px; y: 0px; height: 6px; border-radius: 3px;
+                                                        width: m-track.width * row.men-ratio;
+                                                        background: Theme.is-dark ? #5d8473 : #7c9e8d;
+                                                    }
+                                                }
+                                            }
+                                            age-touch := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.filter-plantilla-by("age", row.bracket); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if root.is-narrow: VerticalLayout {
+                                spacing: Theme.gap;
+                                Card {
+                                    VerticalLayout {
+                                        padding: Theme.pad;
+                                        spacing: 8px;
+                                        Text { text: "Desglose de nómina (" + root.kpi-payroll + ")"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; }
+                                        for item in root.chart-payroll: InteractiveBarRow {
+                                            item: item;
+                                            clickable: false;
+                                        }
+                                    }
+                                }
+                                Card {
+                                    VerticalLayout {
+                                        padding: Theme.pad;
+                                        spacing: 8px;
+                                        Text { text: "Edad y sexo (clic filtra Plantilla)"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; }
+                                        for row in root.chart-age-sex: Rectangle {
+                                            height: 44px;
+                                            VerticalLayout {
+                                                spacing: 3px;
+                                                HorizontalLayout {
+                                                    Text { text: row.bracket + " años"; font-size: Theme.fs-sm; color: Theme.text-primary; horizontal-stretch: 1; }
+                                                    Text { text: row.women + " M · " + row.men + " H"; font-size: Theme.fs-xs; color: Theme.text-secondary; }
+                                                }
+                                                f-tr2 := Rectangle {
+                                                    height: 6px; border-radius: 3px; background: Theme.card-alt;
+                                                    Rectangle { x: 0px; y: 0px; height: 6px; border-radius: 3px; width: f-tr2.width * row.women-ratio; background: Theme.accent; }
+                                                }
+                                                m-tr2 := Rectangle {
+                                                    height: 6px; border-radius: 3px; background: Theme.card-alt;
+                                                    Rectangle { x: 0px; y: 0px; height: 6px; border-radius: 3px; width: m-tr2.width * row.men-ratio; background: Theme.is-dark ? #5d8473 : #7c9e8d; }
+                                                }
+                                            }
+                                            TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.filter-plantilla-by("age", row.bracket); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ============ 1: PLANTILLA / NÓMINA ============
+                        if root.active-page == 1: VerticalLayout {
+                            spacing: Theme.gap;
+
+                            Card {
+                                VerticalLayout {
+                                    padding: Theme.pad;
+                                    spacing: 10px;
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        LineEdit {
+                                            horizontal-stretch: 1;
+                                            text <=> root.worker-search;
+                                            placeholder-text: "Buscar por nombre, CI, plaza, cargo o estamento…";
+                                            edited(val) => { root.worker-search-changed(val); }
+                                        }
+                                        if root.can-export: AccentButton {
+                                            label: "Exportar demo";
+                                            clicked => { root.export-demo-clicked(); }
+                                        }
+                                        if root.is-admin: AccentButton {
+                                            label: "+ Nuevo trabajador";
+                                            primary: true;
+                                            clicked => { root.open-new-worker(); }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        alignment: start;
+                                        AccentButton {
+                                            label: "Todas";
+                                            active: root.worker-status-filter == "";
+                                            clicked => { root.worker-status-changed(""); }
+                                        }
+                                        AccentButton {
+                                            label: "Cubiertas";
+                                            active: root.worker-status-filter == "Cubiertas";
+                                            clicked => { root.worker-status-changed("Cubiertas"); }
+                                        }
+                                        AccentButton {
+                                            label: "Vacantes";
+                                            active: root.worker-status-filter == "Vacantes";
+                                            clicked => { root.worker-status-changed("Vacantes"); }
+                                        }
+                                        AccentButton {
+                                            label: "En misión";
+                                            active: root.worker-status-filter == "En misión";
+                                            clicked => { root.worker-status-changed("En misión"); }
+                                        }
+                                        if !root.is-narrow: AccentButton {
+                                            label: "Doble plaza";
+                                            active: root.worker-status-filter == "Doble plaza";
+                                            clicked => { root.worker-status-changed("Doble plaza"); }
+                                        }
+                                    }
+
+                                    if root.has-active-filter: HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: start;
+                                        Badge { text: root.active-filter-summary; tone: 1; }
+                                        AccentButton {
+                                            label: "Limpiar filtros";
+                                            clicked => { root.clear-plantilla-filters(); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: "Mostrando " + root.filtered-workers-count + " registros · " + root.active-month;
+                                font-size: Theme.fs-xs;
+                                color: Theme.text-muted;
+                            }
+
+                            if root.filtered-workers-count == 0: Card {
+                                VerticalLayout {
+                                    padding: 28px;
+                                    spacing: 10px;
+                                    alignment: center;
+                                    Text {
+                                        text: "Sin resultados para el filtro actual";
+                                        font-size: Theme.fs-lg;
+                                        font-weight: 700;
+                                        color: Theme.text-primary;
+                                        horizontal-alignment: center;
+                                    }
+                                    Text {
+                                        text: "Prueba limpiando la búsqueda o eligiendo otro estado o estamento.";
+                                        font-size: Theme.fs-sm;
+                                        color: Theme.text-secondary;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        AccentButton {
+                                            label: "Limpiar filtros";
+                                            primary: true;
+                                            clicked => { root.clear-plantilla-filters(); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if root.filtered-workers-count > 0: Card {
+                                VerticalLayout {
+                                    padding: 8px;
+                                    spacing: 2px;
+
+                                    // Cabecera
+                                    Rectangle {
+                                        height: 34px;
+                                        border-radius: 6px;
+                                        background: Theme.card-alt;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 8px;
+                                            Text { text: "Plaza"; width: 62px; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                            Text { text: "Trabajador / CI"; horizontal-stretch: 2; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                            if !root.is-narrow: Text { text: "Cargo / Estamento"; horizontal-stretch: 2; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                            Text { text: "Grupo"; width: 52px; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                            Text { text: "Estado"; width: 92px; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                            Text { text: "Nómina"; width: 92px; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                        }
+                                    }
+
+                                    for w in root.workers: Rectangle {
+                                        min-height: Theme.row-h;
+                                        border-radius: 6px;
+                                        background: w-touch.has-hover ? Theme.accent.with-alpha(0.06) : transparent;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            padding-top: 6px;
+                                            padding-bottom: 6px;
+                                            spacing: 8px;
+                                            Text { text: w.plaza; width: 62px; font-size: Theme.fs-sm; font-weight: 700; color: Theme.accent; vertical-alignment: center; }
+                                            VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                alignment: center;
+                                                Text { text: w.full-name; font-size: Theme.fs-sm; font-weight: 600; color: w.vacant ? Theme.text-muted : Theme.text-primary; overflow: elide; }
+                                                Text { text: w.vacant ? "Plaza disponible" : w.ci; font-size: Theme.fs-xs; color: Theme.text-muted; overflow: elide; }
+                                            }
+                                            if !root.is-narrow: VerticalLayout {
+                                                horizontal-stretch: 2;
+                                                alignment: center;
+                                                Text { text: w.cargo; font-size: Theme.fs-sm; color: Theme.text-primary; overflow: elide; }
+                                                Text { text: w.estamento; font-size: Theme.fs-xs; color: Theme.text-muted; overflow: elide; }
+                                            }
+                                            Text { text: w.salary-group; width: 52px; font-size: Theme.fs-sm; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
+                                            HorizontalLayout {
+                                                width: 92px;
+                                                alignment: start;
+                                                Badge {
+                                                    text: w.status;
+                                                    tone: w.vacant ? 3 : (w.in-mission ? 1 : (w.status == "Doble plaza" ? 2 : 4));
+                                                }
+                                            }
+                                            Text { text: w.total-label; width: 92px; font-size: Theme.fs-sm; font-weight: 700; color: Theme.text-primary; horizontal-alignment: right; vertical-alignment: center; }
+                                        }
+                                        w-touch := TouchArea {}
+                                    }
+                                }
+                            }
+                        }
+
+                        // ============ 2: AUDITORÍA ============
+                        if root.active-page == 2: VerticalLayout {
+                            spacing: Theme.gap;
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                Badge { text: root.active-error-count + " errores activos"; tone: root.active-error-count > 0 ? 2 : 4; }
+                                Badge { text: root.active-warning-count + " avisos activos"; tone: root.active-warning-count > 0 ? 3 : 4; }
+                                Badge { text: root.resolved-audit-count + " resueltas"; tone: 4; }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                AccentButton { label: "Todas"; active: root.audit-filter == 0; clicked => { root.audit-filter-changed(0); } }
+                                AccentButton { label: "Pendientes"; active: root.audit-filter == 1; clicked => { root.audit-filter-changed(1); } }
+                                AccentButton { label: "Resueltas"; active: root.audit-filter == 2; clicked => { root.audit-filter-changed(2); } }
+                            }
+
+                            if root.audit-items.length == 0: Card {
+                                VerticalLayout {
+                                    padding: 24px;
+                                    spacing: 6px;
+                                    Text { text: "No hay alertas en esta vista"; font-size: Theme.fs-lg; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center; }
+                                    Text { text: "Cambia el filtro para consultar el resto de hallazgos."; font-size: Theme.fs-sm; color: Theme.text-secondary; horizontal-alignment: center; }
+                                }
+                            }
+
+                            for item in root.audit-items: Card {
+                                border-color: item.resolved ? Theme.ok-border : (item.is-error ? Theme.danger-border : Theme.warn-border);
+                                VerticalLayout {
+                                    padding: Theme.pad;
+                                    spacing: 8px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Badge {
+                                            text: item.resolved ? "RESUELTA" : item.severity;
+                                            tone: item.resolved ? 4 : (item.is-error ? 2 : 3);
+                                        }
+                                        Badge { text: item.rule; tone: 0; }
+                                        Badge { text: item.plaza; tone: 1; }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                    Text {
+                                        text: item.message;
+                                        font-size: Theme.fs-md;
+                                        font-weight: 600;
+                                        color: Theme.text-primary;
+                                        wrap: word-wrap;
+                                    }
+                                    Text {
+                                        text: item.worker-name + " · " + item.detail;
+                                        font-size: Theme.fs-xs;
+                                        color: Theme.text-secondary;
+                                        wrap: word-wrap;
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: start;
+                                        AccentButton {
+                                            label: "Ver";
+                                            clicked => { root.open-audit-detail(item.id); }
+                                        }
+                                        if !item.resolved: AccentButton {
+                                            label: "Resolver";
+                                            primary: true;
+                                            clicked => { root.request-resolve-audit(item.id); }
+                                        }
+                                        if item.resolved: AccentButton {
+                                            label: "Deshacer";
+                                            clicked => { root.undo-audit(item.id); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ============ 3: COMPARATIVO ENERO → FEBRERO 2026 ============
+                        if root.active-page == 3: VerticalLayout {
+                            spacing: Theme.gap;
+
+                            Text {
+                                text: "Comparativo ficticio: Enero 2026 → " + root.active-month;
+                                font-size: Theme.fs-sm;
+                                color: Theme.text-secondary;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Card {
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        padding: 14px; spacing: 4px;
+                                        Text { text: "ALTAS"; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; }
+                                        Text { text: root.comp-summary-altas; font-size: Theme.fs-xl; font-weight: 700; color: Theme.ok-text; }
+                                    }
+                                }
+                                Card {
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        padding: 14px; spacing: 4px;
+                                        Text { text: "BAJAS"; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; }
+                                        Text { text: root.comp-summary-bajas; font-size: Theme.fs-xl; font-weight: 700; color: Theme.danger-text; }
+                                    }
+                                }
+                                Card {
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        padding: 14px; spacing: 4px;
+                                        Text { text: "VARIACIÓN NÓMINA"; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; }
+                                        Text { text: root.comp-summary-delta; font-size: Theme.fs-xl; font-weight: 700; color: Theme.accent; }
+                                    }
+                                }
+                                if !root.is-narrow: Card {
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        padding: 14px; spacing: 4px;
+                                        Text { text: "COBERTURA NETA"; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; }
+                                        Text { text: root.comp-summary-net; font-size: Theme.fs-xl; font-weight: 700; color: Theme.text-primary; }
+                                    }
+                                }
+                            }
+
+                            Card {
+                                VerticalLayout {
+                                    padding: Theme.pad;
+                                    spacing: 6px;
+                                    Text { text: "Variación por estamento"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; }
+                                    Rectangle {
+                                        height: 32px; border-radius: 6px; background: Theme.card-alt;
+                                        HorizontalLayout {
+                                            padding-left: 10px; padding-right: 10px; spacing: 8px;
+                                            Text { text: "Estamento"; horizontal-stretch: 2; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                            Text { text: "Enero"; horizontal-stretch: 1; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                            Text { text: "Febrero"; horizontal-stretch: 1; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                            if !root.is-narrow: Text { text: "Nómina Ene → Feb"; horizontal-stretch: 2; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                            Text { text: "Δ Nómina"; width: 100px; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                        }
+                                    }
+                                    for row in root.comparison-rows: Rectangle {
+                                        height: Theme.row-h;
+                                        HorizontalLayout {
+                                            padding-left: 10px; padding-right: 10px; spacing: 8px;
+                                            Text { text: row.estamento; horizontal-stretch: 2; font-size: Theme.fs-sm; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                                            Text { text: row.jan-label; horizontal-stretch: 1; font-size: Theme.fs-sm; color: Theme.text-secondary; vertical-alignment: center; }
+                                            Text { text: row.feb-label; horizontal-stretch: 1; font-size: Theme.fs-sm; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                                            if !root.is-narrow: Text { text: row.jan-payroll + " → " + row.feb-payroll; horizontal-stretch: 2; font-size: Theme.fs-xs; color: Theme.text-secondary; vertical-alignment: center; overflow: elide; }
+                                            HorizontalLayout {
+                                                width: 100px; alignment: end;
+                                                Badge {
+                                                    text: row.delta-label;
+                                                    tone: row.positive ? 4 : (row.negative ? 2 : 0);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ============ 4: ESCALAS IV–XXV ============
+                        if root.active-page == 4: VerticalLayout {
+                            spacing: Theme.gap;
+
+                            Card {
+                                VerticalLayout {
+                                    padding: Theme.pad;
+                                    spacing: 8px;
+                                    Text {
+                                        text: "Tabla de referencia ficticia (grupos salariales IV–XXV, centavos enteros sin redondeo flotante).";
+                                        font-size: Theme.fs-sm;
+                                        color: Theme.text-secondary;
+                                        wrap: word-wrap;
+                                    }
+                                    LineEdit {
+                                        text <=> root.scale-search;
+                                        placeholder-text: "Filtrar por grupo salarial (ej. XV, XXII)…";
+                                        edited(v) => { root.scale-search-changed(v); }
+                                    }
+                                }
+                            }
+
+                            if root.scale-rows.length == 0: Card {
+                                VerticalLayout {
+                                    padding: 24px;
+                                    Text { text: "No se encontró ese grupo salarial"; font-size: Theme.fs-md; font-weight: 600; color: Theme.text-secondary; horizontal-alignment: center; }
+                                }
+                            }
+
+                            if root.scale-rows.length > 0: Card {
+                                VerticalLayout {
+                                    padding: 8px;
+                                    spacing: 2px;
+                                    Rectangle {
+                                        height: 32px; border-radius: 6px; background: Theme.card-alt;
+                                        HorizontalLayout {
+                                            padding-left: 10px; padding-right: 10px; spacing: 8px;
+                                            Text { text: "Grupo"; width: 68px; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                            Text { text: "Salario escala"; horizontal-stretch: 1; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                            Text { text: "Antigüedad"; horizontal-stretch: 1; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                            if !root.is-narrow: Text { text: "Nocturnidad"; horizontal-stretch: 1; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                            if !root.is-narrow: Text { text: "Adicional"; horizontal-stretch: 1; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                            Text { text: "Total ref."; horizontal-stretch: 1; font-size: Theme.fs-xs; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                        }
+                                    }
+                                    for s in root.scale-rows: Rectangle {
+                                        height: Theme.compact ? 30px : 36px;
+                                        HorizontalLayout {
+                                            padding-left: 10px; padding-right: 10px; spacing: 8px;
+                                            HorizontalLayout {
+                                                width: 68px; alignment: start;
+                                                VerticalLayout { alignment: center; Badge { text: s.group; tone: 1; } }
+                                            }
+                                            Text { text: s.base-label; horizontal-stretch: 1; font-size: Theme.fs-sm; color: Theme.text-primary; horizontal-alignment: right; vertical-alignment: center; }
+                                            Text { text: s.seniority-label; horizontal-stretch: 1; font-size: Theme.fs-sm; color: Theme.text-secondary; horizontal-alignment: right; vertical-alignment: center; }
+                                            if !root.is-narrow: Text { text: s.night-label; horizontal-stretch: 1; font-size: Theme.fs-sm; color: Theme.text-secondary; horizontal-alignment: right; vertical-alignment: center; }
+                                            if !root.is-narrow: Text { text: s.extra-label; horizontal-stretch: 1; font-size: Theme.fs-sm; color: Theme.text-secondary; horizontal-alignment: right; vertical-alignment: center; }
+                                            Text { text: s.total-label; horizontal-stretch: 1; font-size: Theme.fs-sm; font-weight: 700; color: Theme.text-primary; horizontal-alignment: right; vertical-alignment: center; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ============ 5: IMPORTAR / EXPORTAR (Solo Admin) ============
+                        if root.active-page == 5 && root.is-admin: VerticalLayout {
+                            spacing: Theme.gap;
+
+                            Card {
+                                border-color: Theme.accent-border;
+                                VerticalLayout {
+                                    padding: Theme.pad;
+                                    spacing: 12px;
+                                    Text { text: "Exportación fiel al formato original"; font-size: Theme.fs-lg; font-weight: 700; color: Theme.text-primary; }
+                                    Text {
+                                        text: "En esta fase A se genera un archivo ficticio de demostración (TSV/Excel compatible) con las 47 plazas y los totales actuales para validar el flujo completo sin usar datos reales.";
+                                        font-size: Theme.fs-sm;
+                                        color: Theme.text-secondary;
+                                        wrap: word-wrap;
+                                    }
+                                    HorizontalLayout {
+                                        alignment: start;
+                                        AccentButton {
+                                            label: "Exportar como el Excel original";
+                                            primary: true;
+                                            clicked => { root.export-demo-clicked(); }
+                                        }
+                                    }
+                                    if root.last-export-path != "": Rectangle {
+                                        border-radius: 8px;
+                                        background: Theme.ok-bg;
+                                        border-width: 1px;
+                                        border-color: Theme.ok-border;
+                                        HorizontalLayout {
+                                            padding: 10px;
+                                            Text {
+                                                text: "Archivo de demostración generado en: " + root.last-export-path;
+                                                font-size: Theme.fs-xs;
+                                                color: Theme.ok-text;
+                                                wrap: word-wrap;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Card {
+                                VerticalLayout {
+                                    padding: Theme.pad;
+                                    spacing: 8px;
+                                    Text { text: "Vista previa de importación asistida (demo)"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; }
+                                    Text { text: "Hoja detectada: Plantilla_Feb_2026 · Encabezados reconocidos: Plaza, Nombre, CI, Cargo, Estamento, Grupo, Salario básico, Antigüedad, Nocturnidad, Otros."; font-size: Theme.fs-sm; color: Theme.text-secondary; wrap: word-wrap; }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        alignment: start;
+                                        Badge { text: "CI como texto"; tone: 1; }
+                                        Badge { text: "Centavos enteros"; tone: 1; }
+                                        Badge { text: "Snapshot inmutable"; tone: 4; }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ============ 6: USUARIOS Y ACTIVIDAD (Solo Admin) ============
+                        if root.active-page == 6 && root.is-admin: VerticalLayout {
+                            spacing: Theme.gap;
+
+                            Card {
+                                VerticalLayout {
+                                    padding: Theme.pad;
+                                    spacing: 10px;
+                                    Text { text: "Cuentas locales de demostración"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; }
+                                    Text { text: "Los usuarios de solo lectura nunca ven Usuarios ni Importar/Exportar. El interruptor «Permitir exportar» habilita la descarga de nómina en Plantilla por cada lector."; font-size: Theme.fs-xs; color: Theme.text-secondary; wrap: word-wrap; }
+
+                                    for u in root.user-rows: Rectangle {
+                                        min-height: 54px;
+                                        border-radius: 8px;
+                                        background: Theme.card-alt;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        HorizontalLayout {
+                                            padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px; spacing: 12px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                Text { text: u.display-name; font-size: Theme.fs-md; font-weight: 600; color: Theme.text-primary; overflow: elide; }
+                                                Text { text: "Usuario: " + u.username; font-size: Theme.fs-xs; color: Theme.text-muted; }
+                                            }
+                                            Badge {
+                                                text: u.role-label;
+                                                tone: u.is-admin ? 1 : 0;
+                                            }
+                                            if !u.is-admin: ToggleSwitch {
+                                                checked: u.can-export;
+                                                label: "Permitir exportar";
+                                                toggled(val) => { root.toggle-user-export(u.username, val); }
+                                            }
+                                            if u.is-admin: Badge {
+                                                text: "Exportación total";
+                                                tone: 4;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Card {
+                                VerticalLayout {
+                                    padding: Theme.pad;
+                                    spacing: 8px;
+                                    Text { text: "Registro de actividad"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; }
+                                    for ev in root.activity-rows: HorizontalLayout {
+                                        spacing: 10px;
+                                        Text { text: ev.timestamp; width: 58px; font-size: Theme.fs-xs; color: Theme.text-muted; vertical-alignment: center; }
+                                        VerticalLayout { alignment: center; Badge { text: ev.actor; tone: 0; } }
+                                        Text { text: ev.action; horizontal-stretch: 1; font-size: Theme.fs-sm; color: Theme.text-primary; wrap: word-wrap; vertical-alignment: center; }
+                                    }
+                                }
+                            }
+                        }
+
+                        // ============ 7: AJUSTES Y APARIENCIA ============
+                        if root.active-page == 7: VerticalLayout {
+                            spacing: Theme.gap;
+
+                            Card {
+                                VerticalLayout {
+                                    padding: Theme.pad;
+                                    spacing: 12px;
+                                    Text { text: "Tema"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: start;
+                                        AccentButton { label: "Claro"; active: Theme.theme-mode == 0; clicked => { root.set-theme-mode(0); } }
+                                        AccentButton { label: "Oscuro"; active: Theme.theme-mode == 1; clicked => { root.set-theme-mode(1); } }
+                                        AccentButton { label: "Automático"; active: Theme.theme-mode == 2; clicked => { root.set-theme-mode(2); } }
+                                    }
+
+                                    Text { text: "Color de acento (" + Theme.accent-name + ")"; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        AccentSwatch { label: "Sistema"; swatch-color: Theme.accent; selected: Theme.accent-index == 0; horizontal-stretch: 1; clicked => { root.set-accent-preset(0); } }
+                                        AccentSwatch { label: "Verde salud"; swatch-color: #177a52; selected: Theme.accent-index == 1; horizontal-stretch: 1; clicked => { root.set-accent-preset(1); } }
+                                        AccentSwatch { label: "Azul"; swatch-color: #0067c0; selected: Theme.accent-index == 2; horizontal-stretch: 1; clicked => { root.set-accent-preset(2); } }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        AccentSwatch { label: "Teal"; swatch-color: #0f7b78; selected: Theme.accent-index == 3; horizontal-stretch: 1; clicked => { root.set-accent-preset(3); } }
+                                        AccentSwatch { label: "Violeta"; swatch-color: #6b4fbb; selected: Theme.accent-index == 4; horizontal-stretch: 1; clicked => { root.set-accent-preset(4); } }
+                                        AccentSwatch { label: "Ámbar"; swatch-color: #b86e00; selected: Theme.accent-index == 5; horizontal-stretch: 1; clicked => { root.set-accent-preset(5); } }
+                                    }
+
+                                    Rectangle { height: 1px; background: Theme.border; }
+
+                                    HorizontalLayout {
+                                        spacing: 16px;
+                                        VerticalLayout {
+                                            spacing: 6px;
+                                            Text { text: "Densidad"; font-size: Theme.fs-sm; font-weight: 700; color: Theme.text-primary; }
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                alignment: start;
+                                                AccentButton { label: "Cómoda"; active: !Theme.compact; clicked => { root.set-density(false); } }
+                                                AccentButton { label: "Compacta"; active: Theme.compact; clicked => { root.set-density(true); } }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            spacing: 6px;
+                                            Text { text: "Tamaño de texto"; font-size: Theme.fs-sm; font-weight: 700; color: Theme.text-primary; }
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                alignment: start;
+                                                AccentButton { label: "Normal"; active: !Theme.large-text; clicked => { root.set-text-scale(false); } }
+                                                AccentButton { label: "Grande"; active: Theme.large-text; clicked => { root.set-text-scale(true); } }
+                                            }
+                                        }
+                                    }
+
+                                    ToggleSwitch {
+                                        checked: Theme.reduce-transparency;
+                                        label: "Reducir transparencias (usar superficies sólidas)";
+                                        toggled(val) => { root.set-reduce-transparency(val); }
+                                    }
+
+                                    Text {
+                                        text: "Las preferencias se guardan automáticamente entre arranques. El acento «Sistema» sigue en vivo el color configurado en Windows.";
+                                        font-size: Theme.fs-xs;
+                                        color: Theme.text-muted;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
+                            Card {
+                                VerticalLayout {
+                                    padding: Theme.pad;
+                                    spacing: 12px;
+                                    HorizontalLayout {
+                                        spacing: 14px;
+                                        Image {
+                                            source: @image-url("../assets/rh-salud-128.png");
+                                            width: 56px;
+                                            height: 56px;
+                                            image-fit: contain;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Text { text: "Acerca de RH Salud"; font-size: Theme.fs-lg; font-weight: 700; color: Theme.text-primary; }
+                                            Text { text: root.build-label; font-size: Theme.fs-sm; color: Theme.text-secondary; }
+                                            Text { text: "Rust + Slint · Fluent Design 2 · Datos reales siempre locales."; font-size: Theme.fs-xs; color: Theme.text-muted; }
+                                        }
+                                    }
+                                    AboutSlint { width: 160px; height: 46px; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============ MODAL: NUEVO TRABAJADOR ============
+        if root.new-worker-open: Rectangle {
+            background: #00000066;
+            TouchArea { clicked => { root.cancel-new-worker(); } }
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 470px;
+                        border-radius: 14px;
+                        background: Theme.dialog-bg;
+                        border-width: 1px;
+                        border-color: Theme.accent-border;
+                        drop-shadow-blur: 24px;
+                        drop-shadow-color: #00000044;
+                        TouchArea {} // evita propagar clic al fondo
+                        VerticalLayout {
+                            padding: 22px;
+                            spacing: 10px;
+                            Text { text: "Nuevo trabajador"; font-size: Theme.fs-lg; font-weight: 700; color: Theme.text-primary; }
+                            Text { text: "Alta en blanco con plaza sugerida. Cancelar no guarda cambios."; font-size: Theme.fs-xs; color: Theme.text-secondary; }
+
+                            HorizontalLayout {
+                                spacing: 10px;
+                                VerticalLayout {
+                                    width: 120px; spacing: 4px;
+                                    Text { text: "Plaza"; font-size: Theme.fs-xs; font-weight: 600; color: Theme.text-secondary; }
+                                    LineEdit { text <=> root.nw-plaza; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1; spacing: 4px;
+                                    Text { text: "Nombre completo"; font-size: Theme.fs-xs; font-weight: 600; color: Theme.text-secondary; }
+                                    LineEdit { text <=> root.nw-name; placeholder-text: "Nombre ficticio"; }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; spacing: 4px;
+                                    Text { text: "CI (11 dígitos)"; font-size: Theme.fs-xs; font-weight: 600; color: Theme.text-secondary; }
+                                    LineEdit { text <=> root.nw-ci; placeholder-text: "90010112345"; }
+                                }
+                                VerticalLayout {
+                                    width: 100px; spacing: 4px;
+                                    Text { text: "Grupo"; font-size: Theme.fs-xs; font-weight: 600; color: Theme.text-secondary; }
+                                    LineEdit { text <=> root.nw-group; placeholder-text: "XX"; }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; spacing: 4px;
+                                    Text { text: "Cargo"; font-size: Theme.fs-xs; font-weight: 600; color: Theme.text-secondary; }
+                                    LineEdit { text <=> root.nw-cargo; placeholder-text: "Ej. Médico General"; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1; spacing: 4px;
+                                    Text { text: "Estamento"; font-size: Theme.fs-xs; font-weight: 600; color: Theme.text-secondary; }
+                                    LineEdit { text <=> root.nw-estamento; placeholder-text: "Médicos"; }
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text { text: "Salario básico mensual (ej. 5200.00)"; font-size: Theme.fs-xs; font-weight: 600; color: Theme.text-secondary; }
+                                LineEdit { text <=> root.nw-salary; placeholder-text: "5200.00"; }
+                            }
+
+                            if root.nw-error != "": Text {
+                                text: root.nw-error;
+                                font-size: Theme.fs-xs;
+                                color: Theme.danger-text;
+                                wrap: word-wrap;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: end;
+                                AccentButton { label: "Cancelar"; clicked => { root.cancel-new-worker(); } }
+                                AccentButton { label: "Guardar"; primary: true; clicked => { root.save-new-worker(); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============ MODAL: DETALLE DE AUDITORÍA ============
+        if root.audit-detail-open: Rectangle {
+            background: #00000066;
+            TouchArea { clicked => { root.audit-detail-open = false; } }
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 440px;
+                        border-radius: 14px;
+                        background: Theme.dialog-bg;
+                        border-width: 1px;
+                        border-color: Theme.accent-border;
+                        drop-shadow-blur: 24px;
+                        drop-shadow-color: #00000044;
+                        TouchArea {}
+                        VerticalLayout {
+                            padding: 22px;
+                            spacing: 12px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Badge {
+                                    text: root.selected-audit.resolved ? "RESUELTA" : root.selected-audit.severity;
+                                    tone: root.selected-audit.resolved ? 4 : (root.selected-audit.is-error ? 2 : 3);
+                                }
+                                Badge { text: root.selected-audit.rule; tone: 0; }
+                                Badge { text: root.selected-audit.plaza; tone: 1; }
+                            }
+                            Text { text: root.selected-audit.message; font-size: Theme.fs-md; font-weight: 700; color: Theme.text-primary; wrap: word-wrap; }
+                            Text { text: "Afectado: " + root.selected-audit.worker-name; font-size: Theme.fs-sm; color: Theme.text-secondary; }
+                            Text { text: root.selected-audit.detail; font-size: Theme.fs-sm; color: Theme.text-secondary; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: end;
+                                AccentButton {
+                                    label: "Ver en Plantilla";
+                                    clicked => {
+                                        root.audit-detail-open = false;
+                                        root.jump-to-plaza(root.selected-audit.plaza);
+                                    }
+                                }
+                                AccentButton {
+                                    label: "Cerrar";
+                                    primary: true;
+                                    clicked => { root.audit-detail-open = false; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============ MODAL: CONFIRMAR RESOLUCIÓN ============
+        if root.audit-confirm-open: Rectangle {
+            background: #00000066;
+            TouchArea { clicked => { root.audit-confirm-open = false; } }
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 420px;
+                        border-radius: 14px;
+                        background: Theme.dialog-bg;
+                        border-width: 1px;
+                        border-color: Theme.accent-border;
+                        drop-shadow-blur: 24px;
+                        drop-shadow-color: #00000044;
+                        TouchArea {}
+                        VerticalLayout {
+                            padding: 22px;
+                            spacing: 12px;
+                            Text { text: "Confirmar resolución"; font-size: Theme.fs-lg; font-weight: 700; color: Theme.text-primary; }
+                            Text { text: root.audit-confirm-text; font-size: Theme.fs-sm; color: Theme.text-secondary; wrap: word-wrap; }
+                            Text { text: "Podrás revertir este cambio en cualquier momento con «Deshacer»."; font-size: Theme.fs-xs; color: Theme.text-muted; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: end;
+                                AccentButton { label: "Cancelar"; clicked => { root.audit-confirm-open = false; } }
+                                AccentButton { label: "Sí, resolver"; primary: true; clicked => { root.confirm-resolve-audit(); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============ MODAL: PALETA DE COMANDOS (Ctrl+K) ============
+        if root.command-open: Rectangle {
+            background: #00000066;
+            TouchArea { clicked => { root.command-open = false; } }
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    padding-top: 72px;
+                    alignment: start;
+                    Rectangle {
+                        width: 520px;
+                        border-radius: 14px;
+                        background: Theme.dialog-bg;
+                        border-width: 1px;
+                        border-color: Theme.accent-border;
+                        drop-shadow-blur: 28px;
+                        drop-shadow-color: #00000048;
+                        TouchArea {}
+                        VerticalLayout {
+                            padding: 14px;
+                            spacing: 10px;
+                            Text { text: "Búsqueda rápida (Ctrl+K)"; font-size: Theme.fs-sm; font-weight: 700; color: Theme.accent; }
+                            LineEdit {
+                                text <=> root.command-query;
+                                placeholder-text: "Buscar nombre, CI, plaza, cargo o pantalla…";
+                                edited(v) => { root.command-query-changed(v); }
+                            }
+                            if root.command-results.length == 0: Text {
+                                text: "No se encontraron coincidencias.";
+                                font-size: Theme.fs-sm;
+                                color: Theme.text-muted;
+                                horizontal-alignment: center;
+                            }
+                            for res in root.command-results: Rectangle {
+                                height: 44px;
+                                border-radius: 8px;
+                                background: r-touch.has-hover ? Theme.accent-soft : Theme.card-alt;
+                                HorizontalLayout {
+                                    padding-left: 12px; padding-right: 12px; spacing: 10px;
+                                    VerticalLayout { alignment: center; Badge { text: res.kind; tone: 1; } }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        horizontal-stretch: 1;
+                                        Text { text: res.title; font-size: Theme.fs-sm; font-weight: 600; color: Theme.text-primary; overflow: elide; }
+                                        Text { text: res.subtitle; font-size: Theme.fs-xs; color: Theme.text-muted; overflow: elide; }
+                                    }
+                                }
+                                r-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.execute-command(res.target-page, res.query); }
+                                }
+                            }
+                            HorizontalLayout {
+                                alignment: end;
+                                AccentButton { label: "Cerrar (Esc)"; clicked => { root.command-open = false; } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============ MODAL: ATAJOS DE TECLADO (?) ============
+        if root.shortcuts-open: Rectangle {
+            background: #00000066;
+            TouchArea { clicked => { root.shortcuts-open = false; } }
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 400px;
+                        border-radius: 14px;
+                        background: Theme.dialog-bg;
+                        border-width: 1px;
+                        border-color: Theme.accent-border;
+                        drop-shadow-blur: 24px;
+                        drop-shadow-color: #00000044;
+                        TouchArea {}
+                        VerticalLayout {
+                            padding: 22px;
+                            spacing: 10px;
+                            Text { text: "Atajos de teclado"; font-size: Theme.fs-lg; font-weight: 700; color: Theme.text-primary; }
+                            HorizontalLayout { Text { text: "Ctrl + K"; font-weight: 700; color: Theme.accent; width: 90px; } Text { text: "Buscar nombre, CI, plaza o cargo"; color: Theme.text-secondary; } }
+                            HorizontalLayout { Text { text: "Alt + 1"; font-weight: 700; color: Theme.accent; width: 90px; } Text { text: "Ir a Dashboard"; color: Theme.text-secondary; } }
+                            HorizontalLayout { Text { text: "Alt + 2"; font-weight: 700; color: Theme.accent; width: 90px; } Text { text: "Ir a Plantilla / Nómina"; color: Theme.text-secondary; } }
+                            HorizontalLayout { Text { text: "Alt + 3"; font-weight: 700; color: Theme.accent; width: 90px; } Text { text: "Ir a Auditoría"; color: Theme.text-secondary; } }
+                            HorizontalLayout { Text { text: "Alt + 4"; font-weight: 700; color: Theme.accent; width: 90px; } Text { text: "Ir a Comparativo"; color: Theme.text-secondary; } }
+                            HorizontalLayout { Text { text: "Alt + 5"; font-weight: 700; color: Theme.accent; width: 90px; } Text { text: "Ir a Escalas IV–XXV"; color: Theme.text-secondary; } }
+                            HorizontalLayout { Text { text: "?"; font-weight: 700; color: Theme.accent; width: 90px; } Text { text: "Mostrar u ocultar esta ayuda"; color: Theme.text-secondary; } }
+                            HorizontalLayout { Text { text: "Esc"; font-weight: 700; color: Theme.accent; width: 90px; } Text { text: "Cerrar diálogos y paneles"; color: Theme.text-secondary; } }
+                            HorizontalLayout {
+                                alignment: end;
+                                AccentButton { label: "Cerrar"; primary: true; clicked => { root.shortcuts-open = false; } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============ NOTIFICACIÓN TOAST (sigue el acento) ============
+        if root.toast-visible: Rectangle {
+            x: parent.width - self.width - 20px;
+            y: parent.height - self.height - 20px;
+            width: 360px;
+            min-height: 48px;
+            border-radius: 10px;
+            background: Theme.dialog-bg;
+            border-width: 1.5px;
+            border-color: root.toast-tone == 2 ? Theme.danger-border : (root.toast-tone == 4 ? Theme.ok-border : Theme.accent-border);
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000030;
+            drop-shadow-offset-y: 4px;
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 10px;
+                Rectangle {
+                    width: 4px;
+                    border-radius: 2px;
+                    background: root.toast-tone == 2 ? Theme.danger-text : (root.toast-tone == 4 ? Theme.ok-text : Theme.accent);
+                }
+                Text {
+                    text: root.toast-message;
+                    font-size: Theme.fs-sm;
+                    font-weight: 500;
+                    color: Theme.text-primary;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                AccentButton {
+                    label: "×";
+                    min-width: 28px;
+                    clicked => { root.dismiss-toast(); }
                 }
             }
         }
