@@ -326,11 +326,7 @@ impl AccentPreset {
 /// Evita que tonos marrones/apagados de Windows pierdan contraste en modo oscuro o claro.
 pub fn harmonize_accent_rgb(raw: (u8, u8, u8), is_dark: bool) -> (u8, u8, u8) {
     let (h, s, l) = rgb_to_hsl(raw);
-    let balanced_s = if s < 0.25 {
-        0.38
-    } else {
-        s.clamp(0.42, 0.78)
-    };
+    let balanced_s = if s < 0.25 { 0.38 } else { s.clamp(0.42, 0.78) };
     let balanced_l = if is_dark {
         l.clamp(0.56, 0.68)
     } else {
