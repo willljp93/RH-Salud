@@ -1,0 +1,171 @@
+import { Button, AboutSlint } from "std-widgets.slint";
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    in property <bool> dark: false;
+    height: 38px;
+    border-radius: 8px;
+    background: active ? (dark ? #173a2e : #dff2e6) : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-size: 14px;
+            font-weight: active ? 700 : 400;
+            color: dark ? #e8f2ec : #17352a;
+        }
+    }
+}
+
+component KpiCard inherits Rectangle {
+    in property <string> title;
+    in property <string> value;
+    in property <string> detail;
+    in property <bool> dark: false;
+    min-width: 170px;
+    height: 104px;
+    border-radius: 12px;
+    background: dark ? #1a2420 : #ffffff;
+    border-width: 1px;
+    border-color: dark ? #2b3d35 : #d7e5dc;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 4px;
+        Text { text: root.title; font-size: 12px; color: dark ? #9fc3ae : #5b7a68; }
+        Text { text: root.value; font-size: 26px; font-weight: 700; color: dark ? #f2f7f4 : #123528; }
+        Text { text: root.detail; font-size: 12px; color: dark ? #b9cec1 : #4d6a5b; wrap: word-wrap; }
+    }
+}
+
+export component AppWindow inherits Window {
+    in property <string> build-label: "RH Salud v0.1.0 · build local";
+    in property <string> payroll-label: "249 290.00";
+    in-out property <bool> dark: false;
+
+    title: "RH Salud";
+    preferred-width: 1120px;
+    preferred-height: 720px;
+    min-width: 760px;
+    min-height: 520px;
+    background: dark ? #101613 : #eef4f0;
+
+    HorizontalLayout {
+        // Barra lateral
+        Rectangle {
+            width: 232px;
+            background: dark ? #141d18 : #e2eee6;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Rectangle {
+                        width: 42px;
+                        height: 42px;
+                        border-radius: 21px;
+                        background: #177a52;
+                        Text { text: "+"; font-size: 26px; font-weight: 700; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                    VerticalLayout {
+                        Text { text: "RH Salud"; font-size: 20px; font-weight: 700; color: dark ? #f2f7f4 : #123528; }
+                        Text { text: "Plantilla y nómina"; font-size: 12px; color: dark ? #9fc3ae : #5b7a68; }
+                    }
+                }
+                Rectangle { height: 14px; }
+                NavItem { text: "Dashboard"; active: true; dark: root.dark; }
+                NavItem { text: "Plantilla / Nómina"; dark: root.dark; }
+                NavItem { text: "Auditoría"; dark: root.dark; }
+                NavItem { text: "Comparativo"; dark: root.dark; }
+                NavItem { text: "Importar / Exportar"; dark: root.dark; }
+                NavItem { text: "Usuarios"; dark: root.dark; }
+                NavItem { text: "Ajustes"; dark: root.dark; }
+                Rectangle { vertical-stretch: 1; }
+                Button {
+                    text: dark ? "Tema claro" : "Tema oscuro";
+                    clicked => { root.dark = !root.dark; }
+                }
+                Text {
+                    text: root.build-label;
+                    font-size: 11px;
+                    color: dark ? #8fb09c : #64806f;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // Contenido
+        VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            HorizontalLayout {
+                VerticalLayout {
+                    Text { text: "Dashboard ejecutivo"; font-size: 26px; font-weight: 700; color: dark ? #f2f7f4 : #123528; }
+                    Text { text: "Febrero 2026 · datos ficticios de demostración"; font-size: 13px; color: dark ? #9fc3ae : #5b7a68; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: "Nuevo trabajador"; primary: true; }
+            }
+
+            Rectangle {
+                height: 52px;
+                border-radius: 10px;
+                background: dark ? #3a1d1d : #fdecec;
+                border-width: 1px;
+                border-color: dark ? #6e3434 : #f3c2c2;
+                HorizontalLayout {
+                    padding: 14px;
+                    spacing: 12px;
+                    Text {
+                        text: "Calidad crítica: 7 errores pendientes de auditoría.";
+                        vertical-alignment: center;
+                        font-size: 14px;
+                        color: dark ? #ffd7d7 : #7a1f1f;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+                    Button { text: "Ver auditoría"; }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 14px;
+                KpiCard { title: "PLAZAS"; value: "47"; detail: "44 cubiertas · 3 vacantes"; dark: root.dark; horizontal-stretch: 1; }
+                KpiCard { title: "PERSONAS ÚNICAS"; value: "41"; detail: "53.5 % mujeres · 3 en misión"; dark: root.dark; horizontal-stretch: 1; }
+                KpiCard { title: "NÓMINA DEL MES"; value: root.payroll-label; detail: "Importe ficticio de demostración"; dark: root.dark; horizontal-stretch: 1; }
+                KpiCard { title: "ALERTAS"; value: "8"; detail: "7 errores · 1 aviso"; dark: root.dark; horizontal-stretch: 1; }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: 12px;
+                background: dark ? #1a2420 : #ffffff;
+                border-width: 1px;
+                border-color: dark ? #2b3d35 : #d7e5dc;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 8px;
+                    Text { text: "Primera compilación en GitHub"; font-size: 17px; font-weight: 700; color: dark ? #f2f7f4 : #123528; }
+                    Text {
+                        text: "Esta es la base Rust + Slint de RH Salud: ventana, tema claro/oscuro, etiqueta de build y núcleo con reglas de auditoría probadas. Las pantallas completas se portan desde el prototipo de AI Studio; los datos reales nunca entran al repositorio.";
+                        font-size: 14px;
+                        color: dark ? #c4d8cb : #3d5a4b;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        AboutSlint { width: 150px; height: 44px; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text {
+                            text: root.build-label;
+                            font-size: 12px;
+                            color: dark ? #8fb09c : #64806f;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
