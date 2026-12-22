@@ -39,3 +39,7 @@ externas, sin datos reales fuera de la PC del usuario.
    comparativo, importar/exportar, usuarios y ajustes.
 3. Importación real local, comparativo entre meses y exportación fiel.
 4. Servidor web local opcional de solo lectura, apagado por defecto.
+
+Para el plan aprobado de operación multi-equipo (Local, Principal/Cliente con
+SQLite y base remota SQL empezando por PostgreSQL), consulta
+[Modos de trabajo](MODOS_DE_TRABAJO.md).

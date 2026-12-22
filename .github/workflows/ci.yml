@@ -52,18 +52,17 @@ jobs:
           $env:RH_BUILD_LABEL = "build ${{ github.run_number }} ($short)"
           cargo build --release
 
-      - name: Empaquetar artefacto de prueba
+      - name: Preparar artefacto de prueba
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/release/rh-salud.exe dist/
           Copy-Item README.md dist/
           Copy-Item CHANGELOG.md dist/
-          Compress-Archive -Path dist/* -DestinationPath rh-salud-win64-test-bundle.zip -Force
 
       - name: Subir artefacto
         uses: actions/upload-artifact@v4
         with:
           name: rh-salud-win64-test-bundle
-          path: rh-salud-win64-test-bundle.zip
+          path: dist/*
           if-no-files-found: error

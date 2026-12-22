@@ -3,7 +3,7 @@
 mod core;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -11,8 +11,8 @@ use slint::{Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, Vec
 
 use crate::core::{
     AccentPreset, ActivityEntry, AuditItem, DensityMode, NavPage, PlantillaFilter, Preferences,
-    Role, ScaleRow, Severity, TextScale, ThemeMode, UserAccount, WorkerRecord, ACTIVE_MONTH,
-    PREV_MONTH,
+    Role, ScaleRow, Severity, SortColumn, TextScale, ThemeMode, UserAccount, WorkerRecord,
+    ACTIVE_MONTH, CATEGORIES, ESTAMENTOS, PREV_MONTH,
 };
 
 slint::include_modules!();
@@ -27,9 +27,13 @@ struct AppState {
     scales: Vec<ScaleRow>,
     scale_search: String,
     filter: PlantillaFilter,
+    sort_col: SortColumn,
+    sort_asc: bool,
+    editing_plaza: Option<String>,
     activity: Vec<ActivityEntry>,
     prefs: Preferences,
     system_accent: Option<(u8, u8, u8)>,
+    last_dark_state: bool,
     last_export_path: String,
     pending_resolve_id: Option<usize>,
     activity_seq: usize,
@@ -72,9 +76,13 @@ impl AppState {
             scales,
             scale_search: String::new(),
             filter: PlantillaFilter::default(),
+            sort_col: SortColumn::Plaza,
+            sort_asc: true,
+            editing_plaza: None,
             activity,
             prefs,
             system_accent,
+            last_dark_state: false,
             last_export_path: String::new(),
             pending_resolve_id: None,
             activity_seq: 10,
@@ -88,6 +96,14 @@ impl AppState {
     fn actor_name(&self) -> String {
         self.current_user()
             .map_or_else(|| "sistema".to_string(), |u| u.username.clone())
+    }
+
+    fn open_error_plazas(&self) -> HashSet<&str> {
+        self.audit
+            .iter()
+            .filter(|a| a.is_open())
+            .map(|a| a.plaza.as_str())
+            .collect()
     }
 
     fn log_activity(&mut self, action: impl Into<String>) {
@@ -119,6 +135,41 @@ fn build_label() -> String {
     }
 }
 
+fn short_estamento_label(est: &str) -> &'static str {
+    match est {
+        "Cuadros" => "Cuadros",
+        "Médicos" => "Méd.",
+        "Estomatólogos" => "Estom.",
+        "Enfermería Superior" => "Enf.Sup.",
+        "Enfermería Técnica" => "Enf.Téc.",
+        "Tecnólogos" => "Tecnól.",
+        "Técnicos" => "Técnicos",
+        "Operarios" => "Oper.",
+        "Servicios" => "Serv.",
+        "Administrativos" => "Admin.",
+        _ => "Otro",
+    }
+}
+
+fn pct_label(part: i64, total: i64) -> String {
+    if total <= 0 {
+        return "0.0 %".to_string();
+    }
+    let tenths = ((part * 1000 + total / 2) / total).clamp(0, 1000);
+    format!("{}.{} %", tenths / 10, tenths % 10)
+}
+
+fn cycle_option(current: &str, options: &[&str]) -> String {
+    if current.is_empty() {
+        return options.first().copied().unwrap_or("").to_string();
+    }
+    let idx = options.iter().position(|&opt| opt == current);
+    match idx {
+        Some(i) if i + 1 < options.len() => options[i + 1].to_string(),
+        _ => String::new(),
+    }
+}
+
 fn show_toast(ui: &AppWindow, toast_timer: &Timer, message: &str, tone: i32) {
     ui.set_toast_message(message.into());
     ui.set_toast_tone(tone);
@@ -131,11 +182,14 @@ fn show_toast(ui: &AppWindow, toast_timer: &Timer, message: &str, tone: i32) {
     });
 }
 
-fn apply_preferences(ui: &AppWindow, state: &AppState) {
+fn apply_preferences(ui: &AppWindow, state: &mut AppState) {
     let theme = ui.global::<Theme>();
     theme.set_theme_mode(state.prefs.theme as i32);
     theme.set_accent_index(state.prefs.accent as i32);
-    let (r, g, b) = state.prefs.accent.rgb(state.system_accent);
+    let is_dark = theme.get_is_dark();
+    state.last_dark_state = is_dark;
+    let raw = state.prefs.accent.rgb(state.system_accent);
+    let (r, g, b) = core::harmonize_accent_rgb(raw, is_dark);
     theme.set_accent(Color::from_rgb_u8(r, g, b));
     theme.set_accent_name(state.prefs.accent.label().into());
     theme.set_compact(state.prefs.density == DensityMode::Compact);
@@ -162,6 +216,11 @@ fn sync_session(ui: &AppWindow, state: &AppState) {
 
 fn sync_dashboard(ui: &AppWindow, state: &AppState) {
     let stats = core::compute_dashboard_stats(&state.workers, &state.audit);
+    let err_phrase = core::plural_es(stats.active_errors, "error", "errores");
+    let warn_phrase = core::plural_es(stats.active_warnings, "aviso", "avisos");
+    let resolved_cnt = state.audit.iter().filter(|a| a.resolved).count();
+    let ignored_cnt = state.audit.iter().filter(|a| a.ignored).count();
+
     ui.set_kpi_plazas(stats.total_plazas.to_string().into());
     ui.set_kpi_plazas_detail(
         format!(
@@ -170,62 +229,80 @@ fn sync_dashboard(ui: &AppWindow, state: &AppState) {
         )
         .into(),
     );
+    let men_count = stats.unique_persons.saturating_sub(stats.women_count);
+    let shared_plazas = stats.covered_plazas.saturating_sub(stats.unique_persons);
+    ui.set_kpi_covered(format!("{} / {}", stats.covered_plazas, stats.vacant_plazas).into());
+    let cov_detail = format!("Ver vacantes · {}", stats.coverage_pct_label());
+    ui.set_kpi_covered_detail(cov_detail.into());
+    ui.set_kpi_women(stats.women_pct_label().into());
+    ui.set_kpi_women_detail(format!("{} mujeres · {men_count} hombres", stats.women_count).into());
+    ui.set_kpi_mission(stats.in_mission_count.to_string().into());
+    ui.set_kpi_mission_detail("Colaboración externa activa".into());
+    ui.set_kpi_links(format!("{} / {}", stats.pluriempleo_count, stats.contrato_count).into());
+    ui.set_kpi_links_detail("Vínculos distintos de plantilla".into());
     ui.set_kpi_unique(stats.unique_persons.to_string().into());
-    ui.set_kpi_unique_detail(
-        format!(
-            "{} mujeres · {} en misión",
-            stats.women_pct_label(),
-            stats.in_mission_count
-        )
-        .into(),
-    );
+    ui.set_kpi_unique_detail(format!("{shared_plazas} plaza(s) compartida(s)").into());
     ui.set_kpi_payroll(core::format_cents(stats.total_payroll_cents).into());
     ui.set_kpi_alerts(stats.active_alerts().to_string().into());
-    let err_word = if stats.active_errors == 1 {
-        "error"
-    } else {
-        "errores"
-    };
-    let warn_word = if stats.active_warnings == 1 {
-        "aviso"
-    } else {
-        "avisos"
-    };
-    ui.set_kpi_alerts_detail(
-        format!(
-            "{} {err_word} · {} {warn_word}",
-            stats.active_errors, stats.active_warnings
-        )
-        .into(),
+    ui.set_kpi_alerts_detail(format!("{err_phrase} · {warn_phrase}").into());
+
+    ui.set_alert_banner_text(
+        format!("Calidad crítica: {err_phrase} pendientes de auditoría.").into(),
     );
     ui.set_active_error_count(stats.active_errors as i32);
     ui.set_active_warning_count(stats.active_warnings as i32);
-    ui.set_resolved_audit_count(state.audit.iter().filter(|a| a.resolved).count() as i32);
+    ui.set_resolved_audit_count(resolved_cnt as i32);
+    ui.set_ignored_audit_count(ignored_cnt as i32);
+    ui.set_audit_error_badge(stats.active_alerts() as i32);
 
-    // 1. Por estamento
-    let estamentos = [
-        "Médicos",
-        "Enfermería",
-        "Tecnólogos",
-        "Servicios",
-        "Administrativo",
-    ];
-    let mut est_counts: HashMap<&str, usize> = HashMap::new();
+    let err_active = if stats.active_errors == 1 {
+        "1 error activo".to_string()
+    } else {
+        format!("{} errores activos", stats.active_errors)
+    };
+    let warn_active = if stats.active_warnings == 1 {
+        "1 aviso activo".to_string()
+    } else {
+        format!("{} avisos activos", stats.active_warnings)
+    };
+    let res_chip = core::plural_es(resolved_cnt, "resuelta", "resueltas");
+    ui.set_audit_errors_chip(err_active.into());
+    ui.set_audit_warnings_chip(warn_active.into());
+    ui.set_audit_resolved_chip(res_chip.into());
+
+    // 1. Barras verticales apiladas por los 9 estamentos reales
+    let mut est_counts: HashMap<&str, (usize, usize)> = HashMap::new();
     for w in &state.workers {
-        *est_counts.entry(w.estamento.as_str()).or_insert(0) += 1;
+        let entry = est_counts.entry(w.estamento.as_str()).or_insert((0, 0));
+        if w.vacant {
+            entry.1 += 1;
+        } else {
+            entry.0 += 1;
+        }
     }
-    let est_max = est_counts.values().copied().max().unwrap_or(1).max(1) as f32;
-    let est_items: Vec<BarItem> = estamentos
+    let raw_max = est_counts.values().map(|&(c, v)| c + v).max().unwrap_or(1);
+    let axis_max = raw_max.max(4).div_ceil(3) * 3;
+    let axis_step = (axis_max / 4).max(1);
+    let axis_max_f = axis_max as f32;
+    ui.set_estamento_axis_max(axis_max as i32);
+    ui.set_estamento_axis_q3((axis_max - axis_step) as i32);
+    ui.set_estamento_axis_mid((axis_max / 2) as i32);
+    ui.set_estamento_axis_q1(axis_step as i32);
+
+    let est_items: Vec<EstamentoBarItem> = ESTAMENTOS
         .iter()
-        .enumerate()
-        .map(|(i, &name)| {
-            let count = est_counts.get(name).copied().unwrap_or(0);
-            BarItem {
+        .map(|&name| {
+            let (covered, vacant) = est_counts.get(name).copied().unwrap_or((0, 0));
+            let total = covered + vacant;
+            EstamentoBarItem {
                 label: name.into(),
-                value_text: format!("{count} plazas").into(),
-                ratio: (count as f32 / est_max).clamp(0.0, 1.0),
+                short_label: short_estamento_label(name).into(),
+                covered: covered as i32,
+                vacant: vacant as i32,
+                total: total as i32,
+                covered_ratio: (covered as f32 / axis_max_f).clamp(0.0, 1.0),
+                vacant_ratio: (vacant as f32 / axis_max_f).clamp(0.0, 1.0),
                 filter_key: name.into(),
-                is_accent: i == 0,
             }
         })
         .collect();
@@ -238,6 +315,7 @@ fn sync_dashboard(ui: &AppWindow, state: &AppState) {
         *grp_counts.entry(w.group_bucket()).or_insert(0) += 1;
     }
     let grp_max = grp_counts.values().copied().max().unwrap_or(1).max(1) as f32;
+    let total_plazas_i64 = stats.total_plazas.max(1) as i64;
     let grp_items: Vec<BarItem> = buckets
         .iter()
         .enumerate()
@@ -245,36 +323,39 @@ fn sync_dashboard(ui: &AppWindow, state: &AppState) {
             let count = grp_counts.get(bucket).copied().unwrap_or(0);
             BarItem {
                 label: bucket.into(),
-                value_text: format!("{count} plazas").into(),
+                value_text: core::plural_es(count, "plaza", "plazas").into(),
+                pct_text: pct_label(count as i64, total_plazas_i64).into(),
                 ratio: (count as f32 / grp_max).clamp(0.0, 1.0),
                 filter_key: bucket.into(),
-                is_accent: i >= 2,
+                tone: i as i32,
             }
         })
         .collect();
     ui.set_chart_group(ModelRc::new(VecModel::from(grp_items)));
 
-    // 3. Desglose de nómina
+    // 3. Desglose de nómina con importes y porcentaje
     let pay_parts = [
-        ("Salario básico", stats.basic_total_cents, true),
-        ("Antigüedad", stats.seniority_total_cents, false),
-        ("Nocturnidad y guardia", stats.night_total_cents, false),
-        ("Otros pagos", stats.other_total_cents, false),
+        ("Salario básico", stats.basic_total_cents, 0),
+        ("Antigüedad", stats.seniority_total_cents, 1),
+        ("Nocturnidad y guardia", stats.night_total_cents, 2),
+        ("Otros pagos", stats.other_total_cents, 3),
     ];
     let pay_max = stats.total_payroll_cents.max(1) as f32;
+    let pay_total = stats.total_payroll_cents.max(1);
     let pay_items: Vec<BarItem> = pay_parts
         .iter()
-        .map(|&(label, cents, is_accent)| BarItem {
+        .map(|&(label, cents, tone)| BarItem {
             label: label.into(),
             value_text: core::format_cents(cents).into(),
+            pct_text: pct_label(cents, pay_total).into(),
             ratio: (cents as f32 / pay_max).clamp(0.0, 1.0),
             filter_key: "".into(),
-            is_accent,
+            tone,
         })
         .collect();
     ui.set_chart_payroll(ModelRc::new(VecModel::from(pay_items)));
 
-    // 4. Edad y sexo
+    // 4. Edad y sexo agrupado vertical
     let dist = core::age_sex_distribution(&state.workers);
     let age_max = dist
         .iter()
@@ -296,28 +377,66 @@ fn sync_dashboard(ui: &AppWindow, state: &AppState) {
 }
 
 fn sync_workers(ui: &AppWindow, state: &AppState) {
-    let rows: Vec<WorkerRow> = state
+    let err_plazas = state.open_error_plazas();
+    let mut filtered: Vec<&WorkerRecord> = state
         .workers
         .iter()
-        .filter(|w| state.filter.matches(w))
+        .filter(|w| state.filter.matches(w, &err_plazas))
+        .collect();
+    core::sort_workers(&mut filtered, state.sort_col, state.sort_asc);
+
+    let basic_sum: i64 = filtered.iter().map(|w| w.basic_cents).sum();
+    let other_sum: i64 = filtered
+        .iter()
+        .map(|w| w.seniority_cents + w.night_cents + w.other_cents)
+        .sum();
+    let total_sum: i64 = filtered.iter().map(|w| w.total_cents()).sum();
+
+    let rows: Vec<WorkerRow> = filtered
+        .iter()
         .map(|w| WorkerRow {
             plaza: w.plaza.as_str().into(),
             full_name: w.full_name.as_str().into(),
             ci: w.ci.as_str().into(),
             cargo: w.cargo.as_str().into(),
             estamento: w.estamento.as_str().into(),
+            category: w.category.as_str().into(),
             salary_group: w.salary_group.as_str().into(),
+            vinculo: w.vinculo.as_str().into(),
             status: w.status_label().into(),
+            basic_label: core::format_cents(w.basic_cents).into(),
+            seniority_label: core::format_cents(w.seniority_cents).into(),
+            night_label: core::format_cents(w.night_cents).into(),
+            other_label: core::format_cents(w.other_cents).into(),
             total_label: core::format_cents(w.total_cents()).into(),
             vacant: w.vacant,
             in_mission: w.in_mission,
+            has_error: err_plazas.contains(w.plaza.as_str()),
         })
         .collect();
+
     ui.set_filtered_workers_count(rows.len() as i32);
+    ui.set_filtered_basic_sum(core::format_cents(basic_sum).into());
+    ui.set_filtered_other_sum(core::format_cents(other_sum).into());
+    ui.set_filtered_total_sum(core::format_cents(total_sum).into());
     ui.set_workers(ModelRc::new(VecModel::from(rows)));
 
     ui.set_worker_search(state.filter.query.as_str().into());
     ui.set_worker_status_filter(state.filter.status.as_str().into());
+    ui.set_worker_estamento_filter(state.filter.estamento.as_str().into());
+    ui.set_worker_category_filter(state.filter.category.as_str().into());
+    ui.set_worker_group_filter(state.filter.group_bucket.as_str().into());
+    ui.set_worker_vinculo_filter(state.filter.vinculo.as_str().into());
+    ui.set_worker_only_mission(state.filter.only_mission);
+    ui.set_worker_only_errors(state.filter.only_errors);
+    ui.set_sort_col_index(match state.sort_col {
+        SortColumn::Plaza => 0,
+        SortColumn::Name => 1,
+        SortColumn::Estamento => 2,
+        SortColumn::Group => 3,
+        SortColumn::Total => 4,
+    });
+    ui.set_sort_asc(state.sort_asc);
 
     let mut chips = Vec::new();
     if !state.filter.status.is_empty() {
@@ -326,11 +445,23 @@ fn sync_workers(ui: &AppWindow, state: &AppState) {
     if !state.filter.estamento.is_empty() {
         chips.push(format!("Estamento: {}", state.filter.estamento));
     }
+    if !state.filter.category.is_empty() {
+        chips.push(format!("Categoría: {}", state.filter.category));
+    }
     if !state.filter.group_bucket.is_empty() {
         chips.push(format!("Grupo: {}", state.filter.group_bucket));
     }
+    if !state.filter.vinculo.is_empty() {
+        chips.push(format!("Vínculo: {}", state.filter.vinculo));
+    }
     if !state.filter.age_bracket.is_empty() {
         chips.push(format!("Edad: {} años", state.filter.age_bracket));
+    }
+    if state.filter.only_mission {
+        chips.push("Solo en misión".to_string());
+    }
+    if state.filter.only_errors {
+        chips.push("Solo con errores".to_string());
     }
     if !state.filter.query.trim().is_empty() {
         chips.push(format!("Búsqueda: «{}»", state.filter.query.trim()));
@@ -339,17 +470,26 @@ fn sync_workers(ui: &AppWindow, state: &AppState) {
     ui.set_active_filter_summary(chips.join(" · ").into());
 }
 
-fn to_audit_row(a: &AuditItem) -> AuditRow {
+fn to_audit_row(a: &AuditItem, workers: &[WorkerRecord]) -> AuditRow {
+    let estamento = workers
+        .iter()
+        .find(|w| w.plaza == a.plaza)
+        .map_or("—", |w| w.estamento.as_str());
     AuditRow {
         id: a.id as i32,
         rule: a.rule.as_str().into(),
+        title: a.title.as_str().into(),
         severity: a.severity.label().into(),
         is_error: a.severity == Severity::Error,
         plaza: a.plaza.as_str().into(),
         worker_name: a.worker_name.as_str().into(),
+        estamento: estamento.into(),
         message: a.message.as_str().into(),
-        detail: a.detail.as_str().into(),
+        actual_value: a.actual_value.as_str().into(),
+        suggested_value: a.suggested_value.as_str().into(),
+        fix_label: a.fix_label.as_str().into(),
         resolved: a.resolved,
+        ignored: a.ignored,
     }
 }
 
@@ -358,13 +498,14 @@ fn sync_audit(ui: &AppWindow, state: &AppState) {
         .audit
         .iter()
         .filter(|a| match state.audit_filter {
-            1 => !a.resolved,
-            2 => a.resolved,
+            1 => a.is_open(),
+            2 => !a.is_open(),
             _ => true,
         })
-        .map(to_audit_row)
+        .map(|a| to_audit_row(a, &state.workers))
         .collect();
     ui.set_audit_items(ModelRc::new(VecModel::from(rows)));
+    ui.set_audit_filter(state.audit_filter);
 }
 
 fn sync_comparison(ui: &AppWindow) {
@@ -373,10 +514,13 @@ fn sync_comparison(ui: &AppWindow) {
     let total_feb: i64 = rows.iter().map(|r| r.feb_payroll_cents).sum();
     let delta = total_feb - total_jan;
     let delta_sign = if delta > 0 { "+" } else { "" };
+
     ui.set_comp_summary_delta(format!("{delta_sign}{}", core::format_cents(delta)).into());
     ui.set_comp_summary_altas("2 altas".into());
     ui.set_comp_summary_bajas("1 baja".into());
     ui.set_comp_summary_net("+1 cubierta".into());
+    ui.set_comp_jan_total(core::format_cents(total_jan).into());
+    ui.set_comp_feb_total(core::format_cents(total_feb).into());
 
     let items: Vec<ComparisonItem> = rows
         .into_iter()
@@ -396,6 +540,24 @@ fn sync_comparison(ui: &AppWindow) {
         })
         .collect();
     ui.set_comparison_rows(ModelRc::new(VecModel::from(items)));
+
+    let movements: Vec<MovementItem> = core::demo_movements()
+        .into_iter()
+        .map(|m| {
+            let sign = if m.delta_cents > 0 { "+" } else { "" };
+            MovementItem {
+                kind: m.kind.into(),
+                plaza: m.plaza.into(),
+                person: m.person.into(),
+                estamento: m.estamento.into(),
+                detail: m.detail.into(),
+                delta_label: format!("{sign}{}", core::format_cents(m.delta_cents)).into(),
+                positive: m.delta_cents > 0,
+                negative: m.delta_cents < 0,
+            }
+        })
+        .collect();
+    ui.set_movement_rows(ModelRc::new(VecModel::from(movements)));
 }
 
 fn sync_scales(ui: &AppWindow, state: &AppState) {
@@ -500,7 +662,7 @@ fn sync_commands(ui: &AppWindow, state: &AppState, raw_query: &str) {
     ui.set_command_results(ModelRc::new(VecModel::from(results)));
 }
 
-fn sync_all(ui: &AppWindow, state: &AppState) {
+fn sync_all(ui: &AppWindow, state: &mut AppState) {
     apply_preferences(ui, state);
     sync_session(ui, state);
     sync_dashboard(ui, state);
@@ -518,6 +680,16 @@ fn persist_prefs(ui: &AppWindow, toast_timer: &Timer, state: &mut AppState, acti
     sync_users_and_activity(ui, state);
     if let Err(err) = core::save_preferences(&state.prefs) {
         show_toast(ui, toast_timer, &err, 2);
+    }
+}
+
+fn category_for_estamento(estamento: &str) -> &'static str {
+    match estamento {
+        "Cuadros" => "C",
+        "Administrativos" => "A",
+        "Operarios" => "O",
+        "Servicios" => "S",
+        _ => "T",
     }
 }
 
@@ -539,11 +711,11 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 st.log_activity(format!("Inició sesión ({}).", role.label()));
                 app.set_login_error("".into());
                 app.set_login_password("".into());
-                sync_all(&app, &st);
+                sync_all(&app, &mut st);
                 show_toast(&app, &timer, &format!("Bienvenido, {display}."), 4);
             } else {
                 app.set_login_error(
-                    "Credenciales no válidas. Usa admin/admin123 o lector/lector123.".into(),
+                    "Credenciales no válidas. Usa admin/Admin123! o consulta/Lectura123!.".into(),
                 );
             }
         });
@@ -557,7 +729,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_demo_login(move |as_admin| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            let target = if as_admin { "admin" } else { "lector" };
+            let target = if as_admin { "admin" } else { "consulta" };
             let idx = st.users.iter().position(|u| u.username == target);
             st.current_user = idx;
             st.active_page = NavPage::Dashboard;
@@ -570,7 +742,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             app.set_login_error("".into());
             app.set_login_username(target.into());
             app.set_login_password("".into());
-            sync_all(&app, &st);
+            sync_all(&app, &mut st);
             show_toast(&app, &timer, &format!("Sesión demo iniciada: {name}."), 1);
         });
     }
@@ -586,9 +758,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             st.log_activity("Cerró sesión.");
             st.current_user = None;
             st.active_page = NavPage::Dashboard;
+            st.editing_plaza = None;
             app.set_command_open(false);
-            app.set_new_worker_open(false);
-            app.set_audit_detail_open(false);
+            app.set_worker_modal_open(false);
             app.set_audit_confirm_open(false);
             app.set_shortcuts_open(false);
             sync_session(&app, &st);
@@ -624,7 +796,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
-    // Filtros cruzados desde KPIs o gráficos del Dashboard
+    // Filtros cruzados desde KPIs o gráficos del Dashboard / Comparativo
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -636,7 +808,10 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 "status" => st.filter.status = value.to_string(),
                 "estamento" => st.filter.estamento = value.to_string(),
                 "group" => st.filter.group_bucket = value.to_string(),
+                "vinculo" => st.filter.vinculo = value.to_string(),
                 "age" => st.filter.age_bracket = value.to_string(),
+                "mission" => st.filter.only_mission = true,
+                "errors" => st.filter.only_errors = true,
                 _ => {}
             }
             st.active_page = NavPage::Plantilla;
@@ -678,15 +853,106 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
-    // Nuevo trabajador (solo admin, alta en blanco con plaza sugerida)
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_cycle_estamento_filter(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.filter.estamento = cycle_option(&st.filter.estamento, &ESTAMENTOS);
+            sync_workers(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_cycle_category_filter(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.filter.category = cycle_option(&st.filter.category, &CATEGORIES);
+            sync_workers(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_cycle_group_filter(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let groups = ["IV–IX", "X–XIV", "XV–XIX", "XX–XXV"];
+            st.filter.group_bucket = cycle_option(&st.filter.group_bucket, &groups);
+            sync_workers(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_cycle_vinculo_filter(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let links = ["Plantilla", "Pluriempleo", "Contrato", "Adicionales"];
+            st.filter.vinculo = cycle_option(&st.filter.vinculo, &links);
+            sync_workers(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_toggle_mission_filter(move |checked| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.filter.only_mission = checked;
+            sync_workers(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_toggle_errors_filter(move |checked| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.filter.only_errors = checked;
+            sync_workers(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_sort_workers_by(move |col_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let col = match col_idx {
+                1 => SortColumn::Name,
+                2 => SortColumn::Estamento,
+                3 => SortColumn::Group,
+                4 => SortColumn::Total,
+                _ => SortColumn::Plaza,
+            };
+            if st.sort_col == col {
+                st.sort_asc = !st.sort_asc;
+            } else {
+                st.sort_col = col;
+                st.sort_asc = true;
+            }
+            sync_workers(&app, &st);
+        });
+    }
+
+    // Modal: Nuevo trabajador (solo admin)
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
         let timer = Rc::clone(toast_timer);
         ui.on_open_new_worker(move || {
             let Some(app) = weak.upgrade() else { return };
-            let st = state.borrow();
-            let allowed = st.current_user().is_some_and(core::can_user_add_worker);
+            let mut st = state.borrow_mut();
+            let allowed = st.current_user().is_some_and(core::can_user_edit_workers);
             if !allowed {
                 show_toast(
                     &app,
@@ -696,31 +962,66 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 );
                 return;
             }
-            app.set_nw_plaza(core::suggest_next_plaza(&st.workers).into());
-            app.set_nw_name("".into());
-            app.set_nw_ci("".into());
-            app.set_nw_cargo("".into());
-            app.set_nw_estamento("Médicos".into());
-            app.set_nw_group("XX".into());
-            app.set_nw_salary("".into());
-            app.set_nw_error("".into());
-            app.set_new_worker_open(true);
+            st.editing_plaza = None;
+            app.set_worker_modal_editing(false);
+            app.set_worker_modal_readonly(false);
+            app.set_wm_title("Nuevo trabajador".into());
+            app.set_wm_plaza(core::suggest_next_plaza(&st.workers, "Médicos").into());
+            app.set_wm_name("".into());
+            app.set_wm_ci("".into());
+            app.set_wm_cargo("".into());
+            app.set_wm_estamento("Médicos".into());
+            app.set_wm_category("T".into());
+            app.set_wm_group("XX".into());
+            app.set_wm_vinculo("Plantilla".into());
+            app.set_wm_salary("".into());
+            app.set_wm_seniority("0.00".into());
+            app.set_wm_night("0.00".into());
+            app.set_wm_other("0.00".into());
+            app.set_wm_error("".into());
+            app.set_worker_modal_open(true);
         });
     }
 
+    // Modal: Ver / Editar trabajador existente
     {
         let weak = ui.as_weak();
-        let timer = Rc::clone(toast_timer);
-        ui.on_cancel_new_worker(move || {
+        let state = Rc::clone(state);
+        ui.on_open_worker_modal(move |plaza: SharedString| {
             let Some(app) = weak.upgrade() else { return };
-            app.set_new_worker_open(false);
-            app.set_nw_error("".into());
-            show_toast(
-                &app,
-                &timer,
-                "Alta cancelada. No se guardó ningún cambio.",
-                1,
-            );
+            let mut st = state.borrow_mut();
+            let can_edit = st.current_user().is_some_and(core::can_user_edit_workers);
+            let Some(w) = st
+                .workers
+                .iter()
+                .find(|w| w.plaza == plaza.as_str())
+                .cloned()
+            else {
+                return;
+            };
+            st.editing_plaza = Some(w.plaza.clone());
+            app.set_worker_modal_editing(true);
+            app.set_worker_modal_readonly(!can_edit);
+            let title = if can_edit {
+                format!("Editar plaza {}", w.plaza)
+            } else {
+                format!("Detalle de plaza {}", w.plaza)
+            };
+            app.set_wm_title(title.into());
+            app.set_wm_plaza(w.plaza.as_str().into());
+            app.set_wm_name(w.full_name.as_str().into());
+            app.set_wm_ci(w.ci.as_str().into());
+            app.set_wm_cargo(w.cargo.as_str().into());
+            app.set_wm_estamento(w.estamento.as_str().into());
+            app.set_wm_category(w.category.as_str().into());
+            app.set_wm_group(w.salary_group.as_str().into());
+            app.set_wm_vinculo(w.vinculo.as_str().into());
+            app.set_wm_salary(core::format_cents(w.basic_cents).into());
+            app.set_wm_seniority(core::format_cents(w.seniority_cents).into());
+            app.set_wm_night(core::format_cents(w.night_cents).into());
+            app.set_wm_other(core::format_cents(w.other_cents).into());
+            app.set_wm_error("".into());
+            app.set_worker_modal_open(true);
         });
     }
 
@@ -728,83 +1029,134 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         let weak = ui.as_weak();
         let state = Rc::clone(state);
         let timer = Rc::clone(toast_timer);
-        ui.on_save_new_worker(move || {
+        ui.on_cancel_worker_modal(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let was_readonly = app.get_worker_modal_readonly();
+            state.borrow_mut().editing_plaza = None;
+            app.set_worker_modal_open(false);
+            app.set_wm_error("".into());
+            if !was_readonly {
+                show_toast(
+                    &app,
+                    &timer,
+                    "Operación cancelada. No se guardó ningún cambio.",
+                    1,
+                );
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_save_worker_modal(move || {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            let allowed = st.current_user().is_some_and(core::can_user_add_worker);
+            let allowed = st.current_user().is_some_and(core::can_user_edit_workers);
             if !allowed {
-                app.set_new_worker_open(false);
+                app.set_worker_modal_open(false);
                 return;
             }
-            let plaza = app.get_nw_plaza().trim().to_string();
-            let full_name = app.get_nw_name().trim().to_string();
-            let ci = app.get_nw_ci().trim().to_string();
-            let cargo = app.get_nw_cargo().trim().to_string();
-            let estamento = app.get_nw_estamento().trim().to_string();
-            let group = app.get_nw_group().trim().to_uppercase();
-            let salary_raw = app.get_nw_salary().to_string();
+            let plaza = app.get_wm_plaza().trim().to_string();
+            let full_name = app.get_wm_name().trim().to_string();
+            let ci = app.get_wm_ci().trim().to_string();
+            let cargo = app.get_wm_cargo().trim().to_string();
+            let estamento = app.get_wm_estamento().trim().to_string();
+            let group = app.get_wm_group().trim().to_uppercase();
+            let vinculo = app.get_wm_vinculo().trim().to_string();
 
             if full_name.is_empty() || cargo.is_empty() || plaza.is_empty() {
-                app.set_nw_error("Completa plaza, nombre y cargo.".into());
+                app.set_wm_error("Completa plaza, nombre y cargo.".into());
                 return;
             }
-            if !core::ci_shape_ok(&ci) {
-                app.set_nw_error("El CI debe tener exactamente 11 dígitos numéricos.".into());
+            let is_vacant_edit =
+                st.editing_plaza.is_some() && full_name.eq_ignore_ascii_case("vacante");
+            if !is_vacant_edit && !core::ci_shape_ok(&ci) {
+                app.set_wm_error("El CI debe tener exactamente 11 dígitos numéricos.".into());
                 return;
             }
-            let Some(basic_cents) = core::parse_cents(&salary_raw) else {
-                app.set_nw_error("Ingresa un salario básico válido (ej. 5200.00).".into());
+            let Some(basic_cents) = core::parse_cents(&app.get_wm_salary()) else {
+                app.set_wm_error("Ingresa un salario básico válido (ej. 5200.00).".into());
                 return;
             };
+            let seniority_cents = core::parse_cents(&app.get_wm_seniority()).unwrap_or(0);
+            let night_cents = core::parse_cents(&app.get_wm_night()).unwrap_or(0);
+            let other_cents = core::parse_cents(&app.get_wm_other()).unwrap_or(0);
+
             let est_clean = if estamento.is_empty() {
                 "Médicos".to_string()
             } else {
                 estamento
             };
+            let cat_clean = category_for_estamento(&est_clean).to_string();
             let grp_clean = if group.is_empty() {
                 "XX".to_string()
             } else {
                 group
             };
+            let link_clean = if vinculo.is_empty() {
+                "Plantilla".to_string()
+            } else {
+                vinculo
+            };
 
-            st.workers.insert(
-                0,
-                WorkerRecord {
-                    plaza: plaza.clone(),
-                    full_name: full_name.clone(),
-                    ci,
-                    cargo,
-                    estamento: est_clean,
-                    salary_group: grp_clean,
-                    sex: "F",
-                    age_bracket: "30–44",
-                    basic_cents,
-                    seniority_cents: 0,
-                    night_cents: 0,
-                    other_cents: 0,
-                    vacant: false,
-                    in_mission: false,
-                    secondary_plaza: false,
-                },
-            );
-            st.log_activity(format!("Alta registrada: {plaza} · {full_name}."));
-            st.active_page = NavPage::Plantilla;
-            st.filter.clear();
-            app.set_new_worker_open(false);
-            app.set_active_page(NavPage::Plantilla as i32);
+            let toast_msg = if let Some(target_plaza) = st.editing_plaza.take() {
+                if let Some(w) = st.workers.iter_mut().find(|w| w.plaza == target_plaza) {
+                    w.full_name = full_name.clone();
+                    w.ci = if is_vacant_edit { String::new() } else { ci };
+                    w.cargo = cargo;
+                    w.estamento = est_clean;
+                    w.category = cat_clean;
+                    w.salary_group = grp_clean;
+                    w.vinculo = link_clean;
+                    w.basic_cents = basic_cents;
+                    w.seniority_cents = seniority_cents;
+                    w.night_cents = night_cents;
+                    w.other_cents = other_cents;
+                    w.vacant = is_vacant_edit;
+                }
+                st.log_activity(format!("Plaza actualizada: {target_plaza} · {full_name}."));
+                format!("Cambios guardados en {target_plaza}.")
+            } else {
+                st.workers.insert(
+                    0,
+                    WorkerRecord {
+                        plaza: plaza.clone(),
+                        full_name: full_name.clone(),
+                        ci,
+                        cargo,
+                        estamento: est_clean,
+                        category: cat_clean,
+                        salary_group: grp_clean,
+                        vinculo: link_clean,
+                        sex: "F",
+                        age_bracket: "30–44",
+                        basic_cents,
+                        seniority_cents,
+                        night_cents,
+                        other_cents,
+                        reported_total_cents: None,
+                        vacant: false,
+                        in_mission: false,
+                    },
+                );
+                st.log_activity(format!("Alta registrada: {plaza} · {full_name}."));
+                st.active_page = NavPage::Plantilla;
+                st.filter.clear();
+                app.set_active_page(NavPage::Plantilla as i32);
+                format!("Trabajador {full_name} guardado en {plaza}.")
+            };
+
+            app.set_worker_modal_open(false);
             sync_dashboard(&app, &st);
             sync_workers(&app, &st);
             sync_users_and_activity(&app, &st);
-            show_toast(
-                &app,
-                &timer,
-                &format!("Trabajador {full_name} guardado en {plaza}."),
-                4,
-            );
+            show_toast(&app, &timer, &toast_msg, 4);
         });
     }
 
-    // Auditoría: filtro, Ver, Resolver (con confirmación) y Deshacer
+    // Auditoría: filtro, aplicar corrección con confirmación, ignorar y deshacer
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -819,30 +1171,23 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
-        ui.on_open_audit_detail(move |id| {
-            let Some(app) = weak.upgrade() else { return };
-            let st = state.borrow();
-            if let Some(item) = st.audit.iter().find(|a| a.id == id as usize) {
-                app.set_selected_audit(to_audit_row(item));
-                app.set_audit_detail_open(true);
-            }
-        });
-    }
-
-    {
-        let weak = ui.as_weak();
-        let state = Rc::clone(state);
         ui.on_request_resolve_audit(move |id| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
             if let Some(item) = st.audit.iter().find(|a| a.id == id as usize) {
-                let rule = item.rule.clone();
+                let title = item.title.clone();
                 let plaza = item.plaza.clone();
+                let actual = item.actual_value.clone();
+                let suggested = item.suggested_value.clone();
+                let action = item.fix_label.clone();
                 st.pending_resolve_id = Some(id as usize);
                 app.set_audit_confirm_id(id);
-                app.set_audit_confirm_text(
-                    format!("¿Marcar como resuelta la alerta «{rule}» ({plaza})?").into(),
+                app.set_audit_confirm_title(format!("{title} ({plaza})").into());
+                let msg = format!(
+                    "Se cambiará «{actual}» → «{suggested}». Podrás revertirlo con «Deshacer»."
                 );
+                app.set_audit_confirm_text(msg.into());
+                app.set_audit_confirm_action(action.into());
                 app.set_audit_confirm_open(true);
             }
         });
@@ -858,20 +1203,21 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let target_id = st.pending_resolve_id.take();
             app.set_audit_confirm_open(false);
             if let Some(id) = target_id {
-                let mut label = None;
-                if let Some(item) = st.audit.iter_mut().find(|a| a.id == id) {
-                    item.resolved = true;
-                    label = Some(format!("{} ({})", item.rule, item.plaza));
-                }
-                if let Some(desc) = label {
-                    st.log_activity(format!("Alerta resuelta: {desc}."));
+                let idx = st.audit.iter().position(|a| a.id == id);
+                if let Some(i) = idx {
+                    let mut item = st.audit[i].clone();
+                    core::apply_audit_fix(&mut st.workers, &mut item);
+                    let desc = format!("{} ({})", item.title, item.plaza);
+                    st.audit[i] = item;
+                    st.log_activity(format!("Corrección aplicada: {desc}."));
                     sync_dashboard(&app, &st);
+                    sync_workers(&app, &st);
                     sync_audit(&app, &st);
                     sync_users_and_activity(&app, &st);
                     show_toast(
                         &app,
                         &timer,
-                        &format!("Alerta resuelta: {desc}. Usa «Deshacer» si fue un error."),
+                        &format!("Corregido: {desc}. Usa «Deshacer» para revertir."),
                         4,
                     );
                 }
@@ -883,17 +1229,41 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         let weak = ui.as_weak();
         let state = Rc::clone(state);
         let timer = Rc::clone(toast_timer);
-        ui.on_undo_audit(move |id| {
+        ui.on_ignore_audit(move |id| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
             let mut label = None;
             if let Some(item) = st.audit.iter_mut().find(|a| a.id == id as usize) {
-                item.resolved = false;
-                label = Some(format!("{} ({})", item.rule, item.plaza));
+                item.ignored = true;
+                label = Some(format!("{} ({})", item.title, item.plaza));
             }
             if let Some(desc) = label {
-                st.log_activity(format!("Se deshizo resolución de alerta: {desc}."));
+                st.log_activity(format!("Alerta ignorada: {desc}."));
                 sync_dashboard(&app, &st);
+                sync_workers(&app, &st);
+                sync_audit(&app, &st);
+                sync_users_and_activity(&app, &st);
+                show_toast(&app, &timer, &format!("Alerta ignorada: {desc}."), 1);
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_undo_audit(move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let idx = st.audit.iter().position(|a| a.id == id as usize);
+            if let Some(i) = idx {
+                let mut item = st.audit[i].clone();
+                core::undo_audit_change(&mut st.workers, &mut item);
+                let desc = format!("{} ({})", item.title, item.plaza);
+                st.audit[i] = item;
+                st.log_activity(format!("Cambio revertido en alerta: {desc}."));
+                sync_dashboard(&app, &st);
+                sync_workers(&app, &st);
                 sync_audit(&app, &st);
                 sync_users_and_activity(&app, &st);
                 show_toast(&app, &timer, &format!("Alerta reactivada: {desc}."), 1);
@@ -1121,11 +1491,12 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
 
     {
         let weak = ui.as_weak();
+        let state = Rc::clone(state);
         ui.on_close_overlays(move || {
             if let Some(app) = weak.upgrade() {
+                state.borrow_mut().editing_plaza = None;
                 app.set_command_open(false);
-                app.set_new_worker_open(false);
-                app.set_audit_detail_open(false);
+                app.set_worker_modal_open(false);
                 app.set_audit_confirm_open(false);
                 app.set_shortcuts_open(false);
             }
@@ -1140,23 +1511,27 @@ fn main() -> Result<(), slint::PlatformError> {
 
     ui.set_build_label(build_label().into());
     ui.set_active_month(ACTIVE_MONTH.into());
-    sync_all(&ui, &state.borrow());
+    ui.set_active_period_code("2026-02".into());
+    ui.set_prev_month(PREV_MONTH.into());
+    sync_all(&ui, &mut state.borrow_mut());
     wire_callbacks(&ui, &state, &toast_timer);
 
-    // Sigue cambios del color de acento del sistema Windows en vivo.
+    // Sigue cambios del acento y modo claro/oscuro de Windows en vivo.
     let accent_timer = Timer::default();
     let weak = ui.as_weak();
     let state_poll = Rc::clone(&state);
     accent_timer.start(TimerMode::Repeated, Duration::from_secs(3), move || {
         let Some(app) = weak.upgrade() else { return };
         let mut st = state_poll.borrow_mut();
-        if st.prefs.accent != AccentPreset::System {
-            return;
-        }
-        let latest = core::read_system_accent_rgb();
-        if latest != st.system_accent {
+        let current_dark = app.global::<Theme>().get_is_dark();
+        let latest = if st.prefs.accent == AccentPreset::System {
+            core::read_system_accent_rgb()
+        } else {
+            st.system_accent
+        };
+        if latest != st.system_accent || current_dark != st.last_dark_state {
             st.system_accent = latest;
-            apply_preferences(&app, &st);
+            apply_preferences(&app, &mut st);
         }
     });
 

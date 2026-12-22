@@ -57,6 +57,7 @@ escritorio, con atribución AboutSlint en la app.
 ## Documentación
 
 - [Arquitectura](docs/ARQUITECTURA.md)
+- [Modos de trabajo (plan aprobado)](docs/MODOS_DE_TRABAJO.md)
 - [Versionado y releases](docs/VERSIONADO_Y_RELEASES.md)
 - [Contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) ·
   [Código de conducta](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)

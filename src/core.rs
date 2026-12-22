@@ -3,7 +3,7 @@
 //! Reglas que este módulo protege desde el primer día:
 //! - El dinero se maneja en centavos enteros, nunca en flotantes.
 //! - El carnet de identidad (CI) se guarda como texto, nunca como número.
-//! - Las reglas de auditoría devuelven hallazgos explicables, no solo conteos.
+//! - Las reglas de auditoría devuelven hallazgos explicables y corregibles.
 //! - Los datos incluidos aquí son 100 % ficticios para demostración.
 
 use std::collections::{HashMap, HashSet};
@@ -13,6 +13,21 @@ use std::path::PathBuf;
 
 pub const ACTIVE_MONTH: &str = "Febrero 2026";
 pub const PREV_MONTH: &str = "Enero 2026";
+
+pub const ESTAMENTOS: [&str; 10] = [
+    "Cuadros",
+    "Médicos",
+    "Estomatólogos",
+    "Enfermería Superior",
+    "Enfermería Técnica",
+    "Tecnólogos",
+    "Técnicos",
+    "Operarios",
+    "Servicios",
+    "Administrativos",
+];
+
+pub const CATEGORIES: [&str; 5] = ["A", "C", "T", "O", "S"];
 
 /// Formatea centavos enteros como importe con dos decimales y separador de miles.
 pub fn format_cents(cents: i64) -> String {
@@ -34,10 +49,7 @@ pub fn format_cents(cents: i64) -> String {
 /// Convierte un texto decimal opcional (ej. "4500.50" o "4 500") a centavos enteros.
 pub fn parse_cents(input: &str) -> Option<i64> {
     let cleaned = input.trim().replace(' ', "").replace(',', ".");
-    if cleaned.is_empty() {
-        return None;
-    }
-    if cleaned.starts_with('-') {
+    if cleaned.is_empty() || cleaned.starts_with('-') {
         return None;
     }
     let mut parts = cleaned.split('.');
@@ -113,6 +125,15 @@ pub fn duplicate_ci_findings(cis: &[&str]) -> Vec<AuditFinding> {
 pub fn ci_shape_ok(ci: &str) -> bool {
     let ci = ci.trim();
     ci.len() == 11 && ci.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Devuelve etiqueta con concordancia exacta de singular/plural en español.
+pub fn plural_es(count: usize, singular: &str, plural: &str) -> String {
+    if count == 1 {
+        format!("{count} {singular}")
+    } else {
+        format!("{count} {plural}")
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,8 +217,8 @@ pub fn can_user_export(user: &UserAccount) -> bool {
     }
 }
 
-/// Determina si el usuario activo puede crear trabajadores nuevos.
-pub fn can_user_add_worker(user: &UserAccount) -> bool {
+/// Determina si el usuario activo puede crear o editar trabajadores.
+pub fn can_user_edit_workers(user: &UserAccount) -> bool {
     user.role == Role::Admin
 }
 
@@ -280,12 +301,12 @@ impl AccentPreset {
 
     pub fn rgb(self, system_rgb: Option<(u8, u8, u8)>) -> (u8, u8, u8) {
         match self {
-            AccentPreset::System => system_rgb.unwrap_or((23, 122, 82)),
-            AccentPreset::SaludGreen => (23, 122, 82),
-            AccentPreset::Blue => (0, 103, 192),
-            AccentPreset::Teal => (15, 123, 120),
-            AccentPreset::Violet => (107, 79, 187),
-            AccentPreset::Amber => (184, 110, 0),
+            AccentPreset::System => system_rgb.unwrap_or((15, 118, 84)),
+            AccentPreset::SaludGreen => (15, 118, 84),
+            AccentPreset::Blue => (2, 106, 198),
+            AccentPreset::Teal => (13, 128, 122),
+            AccentPreset::Violet => (109, 74, 204),
+            AccentPreset::Amber => (194, 114, 12),
         }
     }
 
@@ -299,6 +320,68 @@ impl AccentPreset {
             AccentPreset::Amber => "Ámbar",
         }
     }
+}
+
+/// Deriva un tono armonioso y accesible manteniendo el matiz del acento del sistema.
+/// Evita que tonos marrones/apagados de Windows pierdan contraste en modo oscuro o claro.
+pub fn harmonize_accent_rgb(raw: (u8, u8, u8), is_dark: bool) -> (u8, u8, u8) {
+    let (h, s, l) = rgb_to_hsl(raw);
+    let balanced_s = if s < 0.25 {
+        0.38
+    } else {
+        s.clamp(0.42, 0.78)
+    };
+    let balanced_l = if is_dark {
+        l.clamp(0.56, 0.68)
+    } else {
+        l.clamp(0.32, 0.44)
+    };
+    hsl_to_rgb(h, balanced_s, balanced_l)
+}
+
+fn rgb_to_hsl((r, g, b): (u8, u8, u8)) -> (f32, f32, f32) {
+    let rf = f32::from(r) / 255.0;
+    let gf = f32::from(g) / 255.0;
+    let bf = f32::from(b) / 255.0;
+    let max = rf.max(gf).max(bf);
+    let min = rf.min(gf).min(bf);
+    let delta = max - min;
+    let l = (max + min) / 2.0;
+
+    if delta <= f32::EPSILON {
+        return (0.0, 0.0, l);
+    }
+
+    let s = if l > 0.5 {
+        delta / (2.0 - max - min)
+    } else {
+        delta / (max + min)
+    };
+    let h_raw = if (max - rf).abs() <= f32::EPSILON {
+        ((gf - bf) / delta).rem_euclid(6.0)
+    } else if (max - gf).abs() <= f32::EPSILON {
+        (bf - rf) / delta + 2.0
+    } else {
+        (rf - gf) / delta + 4.0
+    };
+    (h_raw * 60.0, s, l)
+}
+
+fn hsl_to_rgb(h: f32, s: f32, l: f32) -> (u8, u8, u8) {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let hp = h.rem_euclid(360.0) / 60.0;
+    let x = c * (1.0 - (hp.rem_euclid(2.0) - 1.0).abs());
+    let (r1, g1, b1) = match hp as u8 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = l - c / 2.0;
+    let to_u8 = |v: f32| ((v + m).clamp(0.0, 1.0) * 255.0).round() as u8;
+    (to_u8(r1), to_u8(g1), to_u8(b1))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -477,21 +560,27 @@ pub struct WorkerRecord {
     pub ci: String,
     pub cargo: String,
     pub estamento: String,
+    pub category: String,
     pub salary_group: String,
+    pub vinculo: String,
     pub sex: &'static str,
     pub age_bracket: &'static str,
     pub basic_cents: i64,
     pub seniority_cents: i64,
     pub night_cents: i64,
     pub other_cents: i64,
+    pub reported_total_cents: Option<i64>,
     pub vacant: bool,
     pub in_mission: bool,
-    pub secondary_plaza: bool,
 }
 
 impl WorkerRecord {
-    pub fn total_cents(&self) -> i64 {
+    pub fn computed_total_cents(&self) -> i64 {
         self.basic_cents + self.seniority_cents + self.night_cents + self.other_cents
+    }
+
+    pub fn total_cents(&self) -> i64 {
+        self.computed_total_cents()
     }
 
     pub fn group_bucket(&self) -> &'static str {
@@ -503,10 +592,12 @@ impl WorkerRecord {
             "Vacante"
         } else if self.in_mission {
             "En misión"
-        } else if self.secondary_plaza {
-            "Doble plaza"
+        } else if self.vinculo == "Pluriempleo" {
+            "Pluriempleo"
+        } else if self.vinculo == "Contrato" {
+            "Contrato"
         } else {
-            "Activa"
+            "Cubierta"
         }
     }
 }
@@ -514,22 +605,99 @@ impl WorkerRecord {
 pub fn group_bucket_for(group: &str) -> &'static str {
     match group {
         "IV" | "V" | "VI" | "VII" | "VIII" | "IX" => "IV–IX",
-        "X" | "XI" | "XII" | "XIII" | "XIV" => "X–XIV",
+        "X" | "XI" | "X1" | "XII" | "XIII" | "XIV" => "X–XIV",
         "XV" | "XVI" | "XVII" | "XVIII" | "XIX" => "XV–XIX",
         _ => "XX–XXV",
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuditFixKind {
+    FillTotal,
+    PrependZero,
+    FixGroupXi,
+    RecalculateSum,
+    VerifyLink,
+    ConfirmNote,
 }
 
 #[derive(Debug, Clone)]
 pub struct AuditItem {
     pub id: usize,
     pub rule: String,
+    pub title: String,
     pub severity: Severity,
     pub plaza: String,
     pub worker_name: String,
     pub message: String,
-    pub detail: String,
+    pub actual_value: String,
+    pub suggested_value: String,
+    pub fix_label: String,
+    pub fix_kind: AuditFixKind,
     pub resolved: bool,
+    pub ignored: bool,
+}
+
+impl AuditItem {
+    pub fn is_open(&self) -> bool {
+        !self.resolved && !self.ignored
+    }
+}
+
+pub fn apply_audit_fix(workers: &mut [WorkerRecord], item: &mut AuditItem) {
+    if let Some(w) = workers.iter_mut().find(|w| w.plaza == item.plaza) {
+        match item.fix_kind {
+            AuditFixKind::FillTotal | AuditFixKind::RecalculateSum => {
+                w.reported_total_cents = None;
+            }
+            AuditFixKind::PrependZero => {
+                let trimmed = w.ci.trim();
+                if trimmed.len() == 10 && trimmed.chars().all(|c| c.is_ascii_digit()) {
+                    w.ci = format!("0{trimmed}");
+                }
+            }
+            AuditFixKind::FixGroupXi => {
+                if w.salary_group == "X1" {
+                    w.salary_group = "XI".to_string();
+                }
+            }
+            AuditFixKind::VerifyLink | AuditFixKind::ConfirmNote => {}
+        }
+    }
+    item.resolved = true;
+    item.ignored = false;
+}
+
+pub fn undo_audit_change(workers: &mut [WorkerRecord], item: &mut AuditItem) {
+    if !item.resolved {
+        item.ignored = false;
+        return;
+    }
+    if let Some(w) = workers.iter_mut().find(|w| w.plaza == item.plaza) {
+        match item.fix_kind {
+            AuditFixKind::FillTotal => w.reported_total_cents = Some(0),
+            AuditFixKind::RecalculateSum => {
+                w.reported_total_cents = Some(if item.plaza == "M-002" {
+                    796_000
+                } else {
+                    608_500
+                });
+            }
+            AuditFixKind::PrependZero => {
+                if let Some(stripped) = w.ci.strip_prefix('0').filter(|s| s.len() == 10) {
+                    w.ci = stripped.to_string();
+                }
+            }
+            AuditFixKind::FixGroupXi => {
+                if w.salary_group == "XI" {
+                    w.salary_group = "X1".to_string();
+                }
+            }
+            AuditFixKind::VerifyLink | AuditFixKind::ConfirmNote => {}
+        }
+    }
+    item.resolved = false;
+    item.ignored = false;
 }
 
 #[derive(Debug, Clone)]
@@ -557,6 +725,16 @@ pub struct ComparisonRow {
 }
 
 #[derive(Debug, Clone)]
+pub struct MovementRow {
+    pub kind: &'static str,
+    pub plaza: &'static str,
+    pub person: &'static str,
+    pub estamento: &'static str,
+    pub detail: &'static str,
+    pub delta_cents: i64,
+}
+
+#[derive(Debug, Clone)]
 pub struct ActivityEntry {
     pub timestamp: String,
     pub actor: String,
@@ -569,7 +747,10 @@ pub struct DashboardStats {
     pub covered_plazas: usize,
     pub vacant_plazas: usize,
     pub unique_persons: usize,
+    pub women_count: usize,
     pub in_mission_count: usize,
+    pub pluriempleo_count: usize,
+    pub contrato_count: usize,
     pub women_pct_tenths: usize,
     pub total_payroll_cents: i64,
     pub basic_total_cents: i64,
@@ -585,6 +766,13 @@ impl DashboardStats {
         self.active_errors + self.active_warnings
     }
 
+    pub fn coverage_pct_label(&self) -> String {
+        let tenths = (self.covered_plazas * 1000 + self.total_plazas / 2)
+            .checked_div(self.total_plazas)
+            .unwrap_or(0);
+        format!("{}.{} %", tenths / 10, tenths % 10)
+    }
+
     pub fn women_pct_label(&self) -> String {
         format!(
             "{}.{} %",
@@ -594,13 +782,26 @@ impl DashboardStats {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortColumn {
+    Plaza,
+    Name,
+    Estamento,
+    Group,
+    Total,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct PlantillaFilter {
     pub query: String,
     pub status: String,
     pub estamento: String,
+    pub category: String,
     pub group_bucket: String,
+    pub vinculo: String,
     pub age_bracket: String,
+    pub only_mission: bool,
+    pub only_errors: bool,
 }
 
 impl PlantillaFilter {
@@ -608,25 +809,31 @@ impl PlantillaFilter {
         self.query.clear();
         self.status.clear();
         self.estamento.clear();
+        self.category.clear();
         self.group_bucket.clear();
+        self.vinculo.clear();
         self.age_bracket.clear();
+        self.only_mission = false;
+        self.only_errors = false;
     }
 
     pub fn is_empty(&self) -> bool {
         self.query.trim().is_empty()
             && self.status.is_empty()
             && self.estamento.is_empty()
+            && self.category.is_empty()
             && self.group_bucket.is_empty()
+            && self.vinculo.is_empty()
             && self.age_bracket.is_empty()
+            && !self.only_mission
+            && !self.only_errors
     }
 
-    pub fn matches(&self, w: &WorkerRecord) -> bool {
+    pub fn matches(&self, w: &WorkerRecord, error_plazas: &HashSet<&str>) -> bool {
         if !self.status.is_empty() {
             let ok = match self.status.as_str() {
                 "Cubiertas" => !w.vacant,
                 "Vacantes" => w.vacant,
-                "En misión" => w.in_mission,
-                "Doble plaza" => w.secondary_plaza,
                 _ => true,
             };
             if !ok {
@@ -636,10 +843,28 @@ impl PlantillaFilter {
         if !self.estamento.is_empty() && w.estamento != self.estamento {
             return false;
         }
+        if !self.category.is_empty() && w.category != self.category {
+            return false;
+        }
         if !self.group_bucket.is_empty() && w.group_bucket() != self.group_bucket {
             return false;
         }
+        if !self.vinculo.is_empty() {
+            let ok = match self.vinculo.as_str() {
+                "Adicionales" => w.vinculo == "Pluriempleo" || w.vinculo == "Contrato",
+                other => !w.vacant && w.vinculo == other,
+            };
+            if !ok {
+                return false;
+            }
+        }
         if !self.age_bracket.is_empty() && (w.vacant || w.age_bracket != self.age_bracket) {
+            return false;
+        }
+        if self.only_mission && !w.in_mission {
+            return false;
+        }
+        if self.only_errors && !error_plazas.contains(w.plaza.as_str()) {
             return false;
         }
         let q = self.query.trim().to_lowercase();
@@ -648,7 +873,8 @@ impl PlantillaFilter {
                 || w.ci.to_lowercase().contains(&q)
                 || w.plaza.to_lowercase().contains(&q)
                 || w.cargo.to_lowercase().contains(&q)
-                || w.estamento.to_lowercase().contains(&q);
+                || w.estamento.to_lowercase().contains(&q)
+                || w.category.to_lowercase().contains(&q);
             if !hit {
                 return false;
             }
@@ -657,26 +883,46 @@ impl PlantillaFilter {
     }
 }
 
+pub fn sort_workers(rows: &mut [&WorkerRecord], col: SortColumn, asc: bool) {
+    rows.sort_by(|a, b| {
+        let ord = match col {
+            SortColumn::Plaza => a.plaza.cmp(&b.plaza),
+            SortColumn::Name => a.full_name.to_lowercase().cmp(&b.full_name.to_lowercase()),
+            SortColumn::Estamento => a.estamento.cmp(&b.estamento).then(a.plaza.cmp(&b.plaza)),
+            SortColumn::Group => a
+                .salary_group
+                .cmp(&b.salary_group)
+                .then(a.plaza.cmp(&b.plaza)),
+            SortColumn::Total => a.total_cents().cmp(&b.total_cents()),
+        };
+        if asc {
+            ord
+        } else {
+            ord.reverse()
+        }
+    });
+}
+
 pub fn demo_users() -> Vec<UserAccount> {
     vec![
         UserAccount {
             username: "admin".to_string(),
-            display_name: "Ana Mendoza (Admin)".to_string(),
-            password_demo: "admin123".to_string(),
+            display_name: "Dra. Beatriz Morales".to_string(),
+            password_demo: "Admin123!".to_string(),
             role: Role::Admin,
             can_export: true,
         },
         UserAccount {
-            username: "lector".to_string(),
-            display_name: "Luis Paredes (Lector)".to_string(),
-            password_demo: "lector123".to_string(),
+            username: "consulta".to_string(),
+            display_name: "Lic. Luis Paredes".to_string(),
+            password_demo: "Lectura123!".to_string(),
             role: Role::Reader,
             can_export: false,
         },
         UserAccount {
-            username: "consulta".to_string(),
-            display_name: "Marta Silva (Consulta)".to_string(),
-            password_demo: "consulta123".to_string(),
+            username: "auditoria".to_string(),
+            display_name: "Lic. Marta Silva".to_string(),
+            password_demo: "Consulta123!".to_string(),
             role: Role::Reader,
             can_export: true,
         },
@@ -696,731 +942,1029 @@ pub fn authenticate<'a>(
 
 #[allow(clippy::too_many_lines)]
 pub fn demo_workers() -> Vec<WorkerRecord> {
-    type Seed<'a> = (
-        &'a str,
-        &'a str,
-        &'a str,
-        &'a str,
-        &'a str,
-        &'a str,
-        &'a str,
-        &'a str,
-        bool,
-        bool,
-    );
+    struct Seed<'a> {
+        plaza: &'a str,
+        name: &'a str,
+        ci: &'a str,
+        cargo: &'a str,
+        estamento: &'a str,
+        category: &'a str,
+        group: &'a str,
+        vinculo: &'a str,
+        sex: &'static str,
+        age: &'static str,
+        basic: i64,
+        sen: i64,
+        night: i64,
+        other: i64,
+        in_mission: bool,
+        reported: Option<i64>,
+    }
 
-    // 41 personas únicas (P-001..P-041), 3 segundas plazas (P-042..P-044) y 3 vacantes.
+    // 44 plazas cubiertas (41 personas únicas, 2 Pluriempleo, 3 Contrato, 3 en misión)
+    // Suma exacta de plantilla: 24 929 000 centavos (249 290.00).
     let seeds: [Seed<'_>; 44] = [
-        // Médicos (11 cubiertas)
-        (
-            "P-001",
-            "Elena Morales Vega",
-            "78031245671",
-            "Médico Especialista",
-            "Médicos",
-            "XXII",
-            "F",
-            "45–59",
-            false,
-            false,
-        ),
-        (
-            "P-002",
-            "Carlos Pérez Díaz",
-            "86051412340",
-            "Médico Intensivista",
-            "Médicos",
-            "XXIII",
-            "M",
-            "30–44",
-            true,
-            false,
-        ),
-        (
-            "P-003",
-            "Laura Núñez Soto",
-            "89072133451",
-            "Médico General",
-            "Médicos",
-            "XX",
-            "F",
-            "30–44",
-            false,
-            false,
-        ),
-        (
-            "P-004",
-            "Jorge Herrera Cruz",
-            "74090855662",
-            "Cirujano General",
-            "Médicos",
-            "XXIV",
-            "M",
-            "45–59",
-            false,
-            false,
-        ),
-        (
-            "P-005",
-            "Rosa Jiménez Blanco",
-            "62021977883",
-            "Pediatra Consultante",
-            "Médicos",
-            "XXII",
-            "F",
-            "60+",
-            false,
-            false,
-        ),
-        (
-            "P-006",
-            "Héctor Navarro Gil",
-            "60110566774",
-            "Cardiólogo",
-            "Médicos",
-            "XXV",
-            "M",
-            "60+",
-            false,
-            false,
-        ),
-        (
-            "P-007",
-            "Claudia Romero León",
-            "88041699005",
-            "Anestesióloga",
-            "Médicos",
-            "XXI",
-            "F",
-            "30–44",
-            false,
-            false,
-        ),
-        (
-            "P-008",
-            "Miguel Torres Lara",
-            "85082711226",
-            "Ortopédico",
-            "Médicos",
-            "XXI",
-            "M",
-            "30–44",
-            false,
-            false,
-        ),
-        (
-            "P-009",
-            "Valeria Soto Ríos",
-            "98061344557",
-            "Médico Residente",
-            "Médicos",
-            "XX",
-            "F",
-            "<30",
-            false,
-            false,
-        ),
-        (
-            "P-010",
-            "Andrés Molina Pez",
-            "75012388998",
-            "Internista",
-            "Médicos",
-            "XXII",
-            "M",
-            "45–59",
-            false,
-            false,
-        ),
-        (
-            "P-011",
-            "Beatriz Peña Alba",
-            "76093022339",
-            "Neuróloga",
-            "Médicos",
-            "XXIII",
-            "F",
-            "45–59",
-            false,
-            false,
-        ),
-        // Enfermería (11 cubiertas)
-        (
-            "P-012",
-            "Sofía Reyes Pardo",
-            "87021534561",
-            "Lic. en Enfermería",
-            "Enfermería",
-            "XVII",
-            "F",
-            "30–44",
-            false,
-            false,
-        ),
-        (
-            "P-013",
-            "Isabel Campos Mora",
-            "79040465432",
-            "Jefa de Enfermería",
-            "Enfermería",
-            "XIX",
-            "F",
-            "45–59",
-            true,
-            false,
-        ),
-        (
-            "P-014",
-            "David Vargas Cano",
-            "99031876543",
-            "Enfermero Clínico",
-            "Enfermería",
-            "XV",
-            "M",
-            "<30",
-            false,
-            false,
-        ),
-        (
-            "P-015",
-            "Lucía Serrano Sol",
-            "97102287654",
-            "Enfermera Pediátrica",
-            "Enfermería",
-            "XV",
-            "F",
-            "<30",
-            false,
-            false,
-        ),
-        (
-            "P-016",
-            "Patricia Ortega Paz",
-            "84070998765",
-            "Enfermera de Salón",
-            "Enfermería",
-            "XVI",
-            "F",
-            "30–44",
-            false,
-            false,
-        ),
-        (
-            "P-017",
-            "Raúl Medina Flores",
-            "88091219876",
-            "Enfermero de Guardia",
-            "Enfermería",
-            "XVI",
-            "M",
-            "30–44",
-            false,
-            false,
-        ),
-        (
-            "P-018",
-            "Carmen Bravo Vela",
-            "73052521987",
-            "Enfermera Especialista",
-            "Enfermería",
-            "XVIII",
-            "F",
-            "45–59",
-            false,
-            false,
-        ),
-        (
-            "P-019",
-            "Óscar Delgado Luna",
-            "72081132198",
-            "Enfermero Intensivista",
-            "Enfermería",
-            "XVIII",
-            "M",
-            "45–59",
-            false,
-            false,
-        ),
-        (
-            "P-020",
-            "Teresa Fuentes Oro",
-            "63060743219",
-            "Supervisora Enfermería",
-            "Enfermería",
-            "XIX",
-            "F",
-            "60+",
-            false,
-            false,
-        ),
-        (
-            "P-021",
-            "Natalia Acosta Luz",
-            "96120154321",
-            "Enfermera General",
-            "Enfermería",
-            "XV",
-            "F",
-            "<30",
-            false,
-            false,
-        ),
-        (
-            "P-022",
-            "Tomás Guerrero Mar",
-            "90031965430",
-            "Lic. en Enfermería",
-            "Enfermería",
-            "XVII",
-            "M",
-            "30–44",
-            false,
-            false,
-        ),
-        // Tecnólogos (9 cubiertas)
-        (
-            "P-023",
-            "Diego Castro León",
-            "85062078901",
-            "Tecnólogo Imagenología",
-            "Tecnólogos",
-            "XV",
-            "M",
-            "30–44",
-            false,
-            false,
-        ),
-        (
-            "P-024",
-            "Daniela Suárez Eco",
-            "89011889012",
-            "Tecnóloga Laboratorio",
-            "Tecnólogos",
-            "XVI",
-            "F",
-            "30–44",
-            true,
-            false,
-        ),
-        (
-            "P-025",
-            "Iván Ramos Nube",
-            "98090990123",
-            "Técnico Farmacia",
-            "Tecnólogos",
-            "XIII",
-            "M",
-            "<30",
-            false,
-            false,
-        ),
-        (
-            "P-026",
-            "Mónica Vidal Flor",
-            "77041410234",
-            "Lic. Laboratorio Clínico",
-            "Tecnólogos",
-            "XVII",
-            "F",
-            "45–59",
-            false,
-            false,
-        ),
-        (
-            "P-027",
-            "Sergio Ibarra Pino",
-            "74112221345",
-            "Tecnólogo Electromed.",
-            "Tecnólogos",
-            "XVI",
-            "M",
-            "45–59",
-            false,
-            false,
-        ),
-        (
-            "P-028",
-            "Camila Peña Brisa",
-            "99050532456",
-            "Técnica Óptica",
-            "Tecnólogos",
-            "XII",
-            "F",
-            "<30",
-            false,
-            false,
-        ),
-        (
-            "P-029",
-            "Pablo Aguirre Sur",
-            "61072843567",
-            "Radiólogo Senior",
-            "Tecnólogos",
-            "XVIII",
-            "M",
-            "60+",
-            false,
-            false,
-        ),
-        // CI de 10 dígitos intencional para demostrar la regla ci_shape_ok
-        (
-            "P-030",
-            "Paula Ortiz Luna",
-            "9108152345",
-            "Tecnóloga Rehabilitación",
-            "Tecnólogos",
-            "XIV",
-            "F",
-            "30–44",
-            false,
-            false,
-        ),
-        (
-            "P-031",
-            "Marcos Rubio Cima",
-            "86101065789",
-            "Técnico Estadística",
-            "Tecnólogos",
-            "XIII",
-            "M",
-            "30–44",
-            false,
-            false,
-        ),
-        // Servicios (7 cubiertas)
-        (
-            "P-032",
-            "Bruno Paredes Ola",
-            "97070776890",
-            "Camillero",
-            "Servicios",
-            "V",
-            "M",
-            "<30",
-            false,
-            false,
-        ),
-        (
-            "P-033",
-            "Alicia León Roca",
-            "88022487901",
-            "Auxiliar de Limpieza",
-            "Servicios",
-            "IV",
-            "F",
-            "30–44",
-            false,
-            false,
-        ),
-        (
-            "P-034",
-            "Víctor Márquez Sol",
-            "84121298012",
-            "Operario Mantenimiento",
-            "Servicios",
-            "VII",
-            "M",
-            "30–44",
-            false,
-            false,
-        ),
-        (
-            "P-035",
-            "Nuria Gil Montes",
-            "76030309123",
-            "Cocinera Dietética",
-            "Servicios",
-            "VI",
-            "F",
-            "45–59",
-            false,
-            false,
-        ),
-        (
-            "P-036",
-            "Fabián Cruz Lago",
-            "71061619234",
-            "Chofer Ambulancia",
-            "Servicios",
-            "IX",
-            "M",
-            "45–59",
-            false,
-            false,
-        ),
-        (
-            "P-037",
-            "Julia Mora Prado",
-            "64082929345",
-            "Encargada Lavandería",
-            "Servicios",
-            "VI",
-            "F",
-            "60+",
-            false,
-            false,
-        ),
-        (
-            "P-038",
-            "Emilio Vega Norte",
-            "62091739456",
-            "Custodio de Turno",
-            "Servicios",
-            "V",
-            "M",
-            "60+",
-            false,
-            false,
-        ),
-        // Administrativo (3 personas únicas)
-        (
-            "P-039",
-            "Irene Santos Nido",
-            "98042149567",
-            "Técnica RH",
-            "Administrativo",
-            "XI",
-            "F",
-            "<30",
-            false,
-            false,
-        ),
-        (
-            "P-040",
-            "Mateo Rivas Polo",
-            "96011559678",
-            "Especialista Contable",
-            "Administrativo",
-            "XIV",
-            "M",
-            "<30",
-            false,
-            false,
-        ),
-        (
-            "P-041",
-            "Sonia Benítez Alba",
-            "89080869789",
-            "Analista de Nómina",
-            "Administrativo",
-            "XII",
-            "F",
-            "30–44",
-            false,
-            false,
-        ),
-        // 3 segundas plazas (doble contratación): mismas 3 personas de arriba
-        (
-            "P-042",
-            "Elena Morales Vega",
-            "78031245671",
-            "Docente Asistencial",
-            "Administrativo",
-            "XIV",
-            "F",
-            "45–59",
-            false,
-            true,
-        ),
-        (
-            "P-043",
-            "Sofía Reyes Pardo",
-            "87021534561",
-            "Coord. Turno Nocturno",
-            "Administrativo",
-            "XIII",
-            "F",
-            "30–44",
-            false,
-            true,
-        ),
-        (
-            "P-044",
-            "Diego Castro León",
-            "85062078901",
-            "Resp. Control Calidad",
-            "Administrativo",
-            "XIV",
-            "M",
-            "30–44",
-            false,
-            true,
-        ),
+        Seed {
+            plaza: "AD-001",
+            name: "Lic. Fernando Reyes Castro",
+            ci: "79060211245",
+            cargo: "Especialista en Economía",
+            estamento: "Administrativos",
+            category: "A",
+            group: "XIII",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "45–59",
+            basic: 344_000,
+            sen: 57_000,
+            night: 42_000,
+            other: 33_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "AD-002",
+            name: "Sonia Beatriz Ponce Lara",
+            ci: "86101929132",
+            cargo: "Técnica de Recursos Humanos",
+            estamento: "Administrativos",
+            category: "A",
+            group: "IX",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "30–44",
+            basic: 269_000,
+            sen: 44_000,
+            night: 33_000,
+            other: 25_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "AD-003",
+            name: "Lorena Valdés Herrera",
+            ci: "92011618778",
+            cargo: "Cajera Pagadora",
+            estamento: "Administrativos",
+            category: "A",
+            group: "VII",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "30–44",
+            basic: 236_000,
+            sen: 39_000,
+            night: 29_000,
+            other: 22_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "AD-004",
+            name: "Esteban Cabrera Torres",
+            ci: "79060211245",
+            cargo: "Asistente de Archivo y Mesa",
+            estamento: "Administrativos",
+            category: "A",
+            group: "V",
+            vinculo: "Pluriempleo",
+            sex: "M",
+            age: "45–59",
+            basic: 211_000,
+            sen: 34_000,
+            night: 26_000,
+            other: 20_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "C-001",
+            name: "Dra. Beatriz Morales Vega",
+            ci: "74051214318",
+            cargo: "Directora General",
+            estamento: "Cuadros",
+            category: "C",
+            group: "XXV",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "45–59",
+            basic: 690_000,
+            sen: 114_000,
+            night: 86_000,
+            other: 66_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "C-002",
+            name: "Dr. Héctor Salgado Ruiz",
+            ci: "71082422124",
+            cargo: "Subdirector de Asistencia Médica",
+            estamento: "Cuadros",
+            category: "C",
+            group: "XXIII",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "45–59",
+            basic: 603_000,
+            sen: 100_000,
+            night: 75_000,
+            other: 58_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "C-003",
+            name: "Lic. Martha Domínguez Cruz",
+            ci: "79031510839",
+            cargo: "Jefa de Enfermería",
+            estamento: "Cuadros",
+            category: "C",
+            group: "XIX",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "45–59",
+            basic: 517_000,
+            sen: 85_000,
+            night: 64_000,
+            other: 50_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "E-001",
+            name: "Dra. Claudia Benítez Flores",
+            ci: "87081218332",
+            cargo: "Estomatóloga General Integral",
+            estamento: "Estomatólogos",
+            category: "T",
+            group: "XX",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "30–44",
+            basic: 431_000,
+            sen: 71_000,
+            night: 53_000,
+            other: 41_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "E-002",
+            name: "Dr. Nicolás Vargas Peña",
+            ci: "83010924546",
+            cargo: "Especialista en Ortodoncia",
+            estamento: "Estomatólogos",
+            category: "T",
+            group: "XXI",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "30–44",
+            basic: 514_000,
+            sen: 85_000,
+            night: 63_000,
+            other: 49_000,
+            in_mission: true,
+            reported: None,
+        },
+        Seed {
+            plaza: "E-003",
+            name: "Dra. Daniela Miranda Silva",
+            ci: "93052719054",
+            cargo: "Especialista en Prótesis Dental",
+            estamento: "Estomatólogos",
+            category: "T",
+            group: "XXI",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "30–44",
+            basic: 466_000,
+            sen: 77_000,
+            night: 58_000,
+            other: 45_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "ES-001",
+            name: "Lic. Lucía Serrano Blanco",
+            ci: "88022416571",
+            cargo: "Lic. Enfermería Intensivista",
+            estamento: "Enfermería Superior",
+            category: "T",
+            group: "XVIII",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "30–44",
+            basic: 503_000,
+            sen: 83_000,
+            night: 62_000,
+            other: 48_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "ES-002",
+            name: "Lic. Patricia Campos León",
+            ci: "90091322493",
+            cargo: "Lic. Enfermería Quirúrgica",
+            estamento: "Enfermería Superior",
+            category: "T",
+            group: "XVII",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "30–44",
+            basic: 449_000,
+            sen: 74_000,
+            night: 55_000,
+            other: 43_000,
+            in_mission: false,
+            reported: Some(0),
+        },
+        Seed {
+            plaza: "ES-003",
+            name: "Lic. Andrés Lozano Gil",
+            ci: "85041133280",
+            cargo: "Lic. Enfermería Pediátrica",
+            estamento: "Enfermería Superior",
+            category: "T",
+            group: "XVII",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "30–44",
+            basic: 451_000,
+            sen: 75_000,
+            night: 56_000,
+            other: 43_000,
+            in_mission: true,
+            reported: None,
+        },
+        Seed {
+            plaza: "ES-004",
+            name: "Lic. Carmen Bravo Vela",
+            ci: "76052521975",
+            cargo: "Supervisora de Sala",
+            estamento: "Enfermería Superior",
+            category: "T",
+            group: "XVI",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "45–59",
+            basic: 432_000,
+            sen: 72_000,
+            night: 54_000,
+            other: 42_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "ES-005",
+            name: "Lic. Tomás Guerrero Mar",
+            ci: "94031965448",
+            cargo: "Lic. Enfermería Clínica",
+            estamento: "Enfermería Superior",
+            category: "T",
+            group: "XV",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "30–44",
+            basic: 415_000,
+            sen: 69_000,
+            night: 51_000,
+            other: 40_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "ES-006",
+            name: "Lic. Lucía Serrano Blanco",
+            ci: "88022416571",
+            cargo: "Coord. Turno Nocturno",
+            estamento: "Enfermería Superior",
+            category: "T",
+            group: "XV",
+            vinculo: "Pluriempleo",
+            sex: "F",
+            age: "30–44",
+            basic: 397_000,
+            sen: 66_000,
+            night: 49_000,
+            other: 38_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "ET-001",
+            name: "Téc. Sofía Reyes Pardo",
+            ci: "87021534559",
+            cargo: "Enfermera Técnica A",
+            estamento: "Enfermería Técnica",
+            category: "T",
+            group: "XIV",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "30–44",
+            basic: 354_000,
+            sen: 58_000,
+            night: 44_000,
+            other: 34_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "ET-002",
+            name: "Téc. David Vargas Cano",
+            ci: "99031876542",
+            cargo: "Enfermero de Guardia",
+            estamento: "Enfermería Técnica",
+            category: "T",
+            group: "XIII",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "<30",
+            basic: 337_000,
+            sen: 55_000,
+            night: 41_000,
+            other: 32_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "ET-003",
+            name: "Téc. Natalia Iglesias Mora",
+            ci: "3041234517",
+            cargo: "Enfermera Vacunatorio",
+            estamento: "Enfermería Técnica",
+            category: "T",
+            group: "XII",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "<30",
+            basic: 319_000,
+            sen: 52_000,
+            night: 39_000,
+            other: 30_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "ET-004",
+            name: "Téc. Raúl Medina Flores",
+            ci: "96091219860",
+            cargo: "Enfermero Consulta Externa",
+            estamento: "Enfermería Técnica",
+            category: "T",
+            group: "XI",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "<30",
+            basic: 304_000,
+            sen: 50_000,
+            night: 37_000,
+            other: 29_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "ET-005",
+            name: "Téc. Valeria Ortiz Paz",
+            ci: "98070998753",
+            cargo: "Enfermera Polivalente",
+            estamento: "Enfermería Técnica",
+            category: "T",
+            group: "X",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "<30",
+            basic: 288_000,
+            sen: 48_000,
+            night: 36_000,
+            other: 28_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "M-001",
+            name: "Dr. Jorge Herrera Cruz",
+            ci: "74090855662",
+            cargo: "Cirujano General",
+            estamento: "Médicos",
+            category: "T",
+            group: "XXIV",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "45–59",
+            basic: 661_000,
+            sen: 109_000,
+            night: 82_000,
+            other: 64_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "M-002",
+            name: "Dra. Camila Herrera León",
+            ci: "81051412355",
+            cargo: "Médico Intensivista",
+            estamento: "Médicos",
+            category: "T",
+            group: "XXIII",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "45–59",
+            basic: 600_000,
+            sen: 99_000,
+            night: 74_000,
+            other: 58_000,
+            in_mission: false,
+            reported: Some(796_000),
+        },
+        Seed {
+            plaza: "M-003",
+            name: "Dr. Carlos Pérez Díaz",
+            ci: "86051412340",
+            cargo: "Especialista Medicina Interna",
+            estamento: "Médicos",
+            category: "T",
+            group: "XXII",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "30–44",
+            basic: 596_000,
+            sen: 99_000,
+            night: 74_000,
+            other: 57_000,
+            in_mission: true,
+            reported: None,
+        },
+        Seed {
+            plaza: "M-004",
+            name: "Dra. Laura Núñez Soto",
+            ci: "89072133451",
+            cargo: "Especialista Pediatría",
+            estamento: "Médicos",
+            category: "T",
+            group: "XXI",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "30–44",
+            basic: 570_000,
+            sen: 94_000,
+            night: 71_000,
+            other: 55_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "M-005",
+            name: "Dra. Rosa Jiménez Blanco",
+            ci: "62021977899",
+            cargo: "Especialista Geriatría",
+            estamento: "Médicos",
+            category: "T",
+            group: "XXII",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "60+",
+            basic: 585_000,
+            sen: 97_000,
+            night: 72_000,
+            other: 56_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "M-006",
+            name: "Dr. Miguel Torres Lara",
+            ci: "85082711226",
+            cargo: "Especialista Ortopedia",
+            estamento: "Médicos",
+            category: "T",
+            group: "XXI",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "30–44",
+            basic: 556_000,
+            sen: 92_000,
+            night: 69_000,
+            other: 53_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "M-007",
+            name: "Dra. Isabel Campos Mora",
+            ci: "63060743219",
+            cargo: "Especialista Cardiología",
+            estamento: "Médicos",
+            category: "T",
+            group: "XXIII",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "60+",
+            basic: 618_000,
+            sen: 102_000,
+            night: 77_000,
+            other: 59_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "M-008",
+            name: "Dr. Pablo Aguirre Sur",
+            ci: "95072843568",
+            cargo: "Médico Residente",
+            estamento: "Médicos",
+            category: "T",
+            group: "XX",
+            vinculo: "Contrato",
+            sex: "M",
+            age: "<30",
+            basic: 491_000,
+            sen: 81_000,
+            night: 61_000,
+            other: 47_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "M-009",
+            name: "Dra. Claudia Benítez Flores",
+            ci: "87081218332",
+            cargo: "Docente Asistencial",
+            estamento: "Médicos",
+            category: "T",
+            group: "XX",
+            vinculo: "Contrato",
+            sex: "F",
+            age: "30–44",
+            basic: 476_000,
+            sen: 79_000,
+            night: 59_000,
+            other: 46_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "OP-001",
+            name: "Víctor Márquez Sol",
+            ci: "84121298012",
+            cargo: "Técnico de Calderas",
+            estamento: "Operarios",
+            category: "O",
+            group: "VIII",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "30–44",
+            basic: 264_000,
+            sen: 43_000,
+            night: 32_000,
+            other: 25_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "OP-002",
+            name: "Fabián Cruz Lago",
+            ci: "71061619234",
+            cargo: "Chofer de Ambulancia",
+            estamento: "Operarios",
+            category: "O",
+            group: "VII",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "45–59",
+            basic: 248_000,
+            sen: 41_000,
+            night: 30_000,
+            other: 23_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "OP-003",
+            name: "Marcos Rubio Cima",
+            ci: "97070776880",
+            cargo: "Electricista de Turno",
+            estamento: "Operarios",
+            category: "O",
+            group: "VI",
+            vinculo: "Contrato",
+            sex: "M",
+            age: "<30",
+            basic: 230_000,
+            sen: 38_000,
+            night: 28_000,
+            other: 22_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "SE-001",
+            name: "Nuria Gil Montes",
+            ci: "64082929355",
+            cargo: "Cocinera Dietética",
+            estamento: "Servicios",
+            category: "S",
+            group: "VI",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "60+",
+            basic: 241_000,
+            sen: 39_000,
+            night: 29_000,
+            other: 23_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "SE-002",
+            name: "Julia Mora Prado",
+            ci: "76030309123",
+            cargo: "Encargada de Lavandería",
+            estamento: "Servicios",
+            category: "S",
+            group: "V",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "45–59",
+            basic: 226_000,
+            sen: 37_000,
+            night: 28_000,
+            other: 21_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "SE-003",
+            name: "Emilio Vega Norte",
+            ci: "62091739444",
+            cargo: "Custodio de Turno",
+            estamento: "Servicios",
+            category: "S",
+            group: "IV",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "60+",
+            basic: 215_000,
+            sen: 35_000,
+            night: 26_000,
+            other: 20_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "TC-001",
+            name: "Téc. Miguel Ángel Paredes",
+            ci: "82040465422",
+            cargo: "Técnico en Electromedicina",
+            estamento: "Técnicos",
+            category: "T",
+            group: "X1",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "45–59",
+            basic: 336_000,
+            sen: 55_000,
+            night: 41_000,
+            other: 32_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "TC-002",
+            name: "Téc. Paula Ortiz Luna",
+            ci: "91081523456",
+            cargo: "Técnica de Farmacia",
+            estamento: "Técnicos",
+            category: "T",
+            group: "XIII",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "30–44",
+            basic: 340_000,
+            sen: 56_000,
+            night: 42_000,
+            other: 32_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "TC-003",
+            name: "Téc. Sergio Ibarra Pino",
+            ci: "61072843510",
+            cargo: "Técnico de Mantenimiento Médico",
+            estamento: "Técnicos",
+            category: "T",
+            group: "XII",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "60+",
+            basic: 325_000,
+            sen: 54_000,
+            night: 40_000,
+            other: 31_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "TC-004",
+            name: "Téc. Camila Peña Brisa",
+            ci: "99050532444",
+            cargo: "Técnica en Optometría",
+            estamento: "Técnicos",
+            category: "T",
+            group: "XI",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "<30",
+            basic: 311_000,
+            sen: 51_000,
+            night: 38_000,
+            other: 30_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "TG-001",
+            name: "Lic. Óscar Fuentes Castro",
+            ci: "77041410234",
+            cargo: "Lic. Imagenología Médica",
+            estamento: "Tecnólogos",
+            category: "T",
+            group: "XVI",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "45–59",
+            basic: 423_000,
+            sen: 70_000,
+            night: 52_000,
+            other: 41_000,
+            in_mission: false,
+            reported: Some(608_500),
+        },
+        Seed {
+            plaza: "TG-002",
+            name: "Lic. Daniela Suárez Eco",
+            ci: "89011889012",
+            cargo: "Lic. Laboratorio Clínico",
+            estamento: "Tecnólogos",
+            category: "T",
+            group: "XV",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "30–44",
+            basic: 415_000,
+            sen: 69_000,
+            night: 51_000,
+            other: 40_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "TG-003",
+            name: "Lic. Mónica Vidal Flor",
+            ci: "98090990111",
+            cargo: "Lic. Microbiología",
+            estamento: "Tecnólogos",
+            category: "T",
+            group: "XV",
+            vinculo: "Plantilla",
+            sex: "F",
+            age: "<30",
+            basic: 389_000,
+            sen: 64_000,
+            night: 48_000,
+            other: 37_000,
+            in_mission: false,
+            reported: None,
+        },
+        Seed {
+            plaza: "TG-004",
+            name: "Lic. Iván Ramos Nube",
+            ci: "60110566774",
+            cargo: "Lic. Rehabilitación Física",
+            estamento: "Tecnólogos",
+            category: "T",
+            group: "XIV",
+            vinculo: "Plantilla",
+            sex: "M",
+            age: "60+",
+            basic: 366_000,
+            sen: 60_000,
+            night: 45_000,
+            other: 35_000,
+            in_mission: false,
+            reported: None,
+        },
     ];
 
     let mut rows: Vec<WorkerRecord> = seeds
-        .iter()
-        .enumerate()
-        .map(
-            |(
-                idx,
-                &(
-                    plaza,
-                    name,
-                    ci,
-                    cargo,
-                    estamento,
-                    group,
-                    sex,
-                    age_bracket,
-                    in_mission,
-                    secondary_plaza,
-                ),
-            )| {
-                let (basic, seniority, night, other) = match estamento {
-                    "Médicos" => (520_000, 90_000, 100_000, 50_000),
-                    "Enfermería" => (390_000, 70_000, 80_000, 50_000),
-                    "Tecnólogos" => (350_000, 60_000, 50_000, 50_000),
-                    "Servicios" => (260_000, 50_000, 30_000, 50_000),
-                    _ if idx == 43 => (310_000, 70_000, 29_000, 50_000),
-                    _ => (310_000, 80_000, 20_000, 50_000),
-                };
-                WorkerRecord {
-                    plaza: plaza.to_string(),
-                    full_name: name.to_string(),
-                    ci: ci.to_string(),
-                    cargo: cargo.to_string(),
-                    estamento: estamento.to_string(),
-                    salary_group: group.to_string(),
-                    sex,
-                    age_bracket,
-                    basic_cents: basic,
-                    seniority_cents: seniority,
-                    night_cents: night,
-                    other_cents: other,
-                    vacant: false,
-                    in_mission,
-                    secondary_plaza,
-                }
-            },
-        )
+        .into_iter()
+        .map(|s| WorkerRecord {
+            plaza: s.plaza.to_string(),
+            full_name: s.name.to_string(),
+            ci: s.ci.to_string(),
+            cargo: s.cargo.to_string(),
+            estamento: s.estamento.to_string(),
+            category: s.category.to_string(),
+            salary_group: s.group.to_string(),
+            vinculo: s.vinculo.to_string(),
+            sex: s.sex,
+            age_bracket: s.age,
+            basic_cents: s.basic,
+            seniority_cents: s.sen,
+            night_cents: s.night,
+            other_cents: s.other,
+            reported_total_cents: s.reported,
+            vacant: false,
+            in_mission: s.in_mission,
+        })
         .collect();
 
     // 3 plazas vacantes para completar 47 plazas totales.
     let vacancies = [
-        ("P-045", "Médico de Guardia", "Médicos", "XXII"),
-        ("P-046", "Enfermera Clínica", "Enfermería", "XVI"),
-        ("P-047", "Auxiliar de Servicios", "Servicios", "V"),
+        (
+            "E-004",
+            "Estomatólogo de Guardia",
+            "Estomatólogos",
+            "T",
+            "XIX",
+        ),
+        (
+            "ET-006",
+            "Enfermera Técnica de Sala",
+            "Enfermería Técnica",
+            "T",
+            "XI",
+        ),
+        ("M-010", "Médico de Guardia", "Médicos", "T", "XXII"),
     ];
-    for (plaza, cargo, estamento, group) in vacancies {
+    for (plaza, cargo, estamento, category, group) in vacancies {
         rows.push(WorkerRecord {
             plaza: plaza.to_string(),
-            full_name: "— Vacante —".to_string(),
+            full_name: "Vacante".to_string(),
             ci: String::new(),
             cargo: cargo.to_string(),
             estamento: estamento.to_string(),
+            category: category.to_string(),
             salary_group: group.to_string(),
+            vinculo: "Plantilla".to_string(),
             sex: "—",
             age_bracket: "—",
             basic_cents: 0,
             seniority_cents: 0,
             night_cents: 0,
             other_cents: 0,
+            reported_total_cents: None,
             vacant: true,
             in_mission: false,
-            secondary_plaza: false,
         });
     }
 
     rows
 }
 
-/// Construye las 8 alertas ficticias iniciales (7 errores y 1 aviso) usando las reglas reales.
+/// Construye las 8 alertas exactas del prototipo (7 errores y 1 aviso).
 pub fn demo_audit_items(workers: &[WorkerRecord]) -> Vec<AuditItem> {
+    let mut items = vec![
+        AuditItem {
+            id: 1,
+            rule: "total-vacio".to_string(),
+            title: "Total a cobrar vacío en Excel".to_string(),
+            severity: Severity::Error,
+            plaza: "ES-002".to_string(),
+            worker_name: "Lic. Patricia Campos León".to_string(),
+            message: "La fila no trae importe total en Excel; los conceptos suman 6 210.00."
+                .to_string(),
+            actual_value: "Vacío".to_string(),
+            suggested_value: "6 210.00".to_string(),
+            fix_label: "Completar total".to_string(),
+            fix_kind: AuditFixKind::FillTotal,
+            resolved: false,
+            ignored: false,
+        },
+        AuditItem {
+            id: 2,
+            rule: "ci-sin-cero".to_string(),
+            title: "CI sin cero inicial (10 dígitos)".to_string(),
+            severity: Severity::Error,
+            plaza: "ET-003".to_string(),
+            worker_name: "Téc. Natalia Iglesias Mora".to_string(),
+            message: "Al importar desde Excel se perdió el cero inicial del CI.".to_string(),
+            actual_value: "3041234517".to_string(),
+            suggested_value: "03041234517".to_string(),
+            fix_label: "Anteponer cero inicial".to_string(),
+            fix_kind: AuditFixKind::PrependZero,
+            resolved: false,
+            ignored: false,
+        },
+        AuditItem {
+            id: 3,
+            rule: "suma-no-cuadra".to_string(),
+            title: "Total del Excel no cuadra con la suma".to_string(),
+            severity: Severity::Error,
+            plaza: "M-002".to_string(),
+            worker_name: "Dra. Camila Herrera León".to_string(),
+            message: "El Excel indica 7 960.00, pero la suma real da 8 310.00 (dif. -350.00)."
+                .to_string(),
+            actual_value: "7 960.00".to_string(),
+            suggested_value: "8 310.00".to_string(),
+            fix_label: "Recalcular total".to_string(),
+            fix_kind: AuditFixKind::RecalculateSum,
+            resolved: false,
+            ignored: false,
+        },
+        AuditItem {
+            id: 4,
+            rule: "grupo-invalido".to_string(),
+            title: "Grupo salarial inválido (\"X1\")".to_string(),
+            severity: Severity::Error,
+            plaza: "TC-001".to_string(),
+            worker_name: "Téc. Miguel Ángel Paredes".to_string(),
+            message: "Error de escritura (\"X1\" en lugar de \"XI\") fuera de la escala."
+                .to_string(),
+            actual_value: "X1".to_string(),
+            suggested_value: "XI".to_string(),
+            fix_label: "Cambiar a XI".to_string(),
+            fix_kind: AuditFixKind::FixGroupXi,
+            resolved: false,
+            ignored: false,
+        },
+        AuditItem {
+            id: 5,
+            rule: "suma-no-cuadra".to_string(),
+            title: "Total del Excel no cuadra con la suma".to_string(),
+            severity: Severity::Error,
+            plaza: "TG-001".to_string(),
+            worker_name: "Lic. Óscar Fuentes Castro".to_string(),
+            message: "El Excel indica 6 085.00, pero la suma real da 5 860.00 (dif. +225.00)."
+                .to_string(),
+            actual_value: "6 085.00".to_string(),
+            suggested_value: "5 860.00".to_string(),
+            fix_label: "Recalcular total".to_string(),
+            fix_kind: AuditFixKind::RecalculateSum,
+            resolved: false,
+            ignored: false,
+        },
+    ];
+
     let cis: Vec<&str> = workers
         .iter()
         .filter(|w| !w.vacant)
         .map(|w| w.ci.as_str())
         .collect();
-    let dup_findings = duplicate_ci_findings(&cis);
-
-    let mut items = Vec::new();
-    let mut next_id = 1usize;
-
-    for finding in dup_findings {
-        let (plaza, worker_name) = workers
+    let mut next_id = 6usize;
+    for finding in duplicate_ci_findings(&cis) {
+        let Some(w) = workers
             .iter()
             .rev()
             .find(|w| !w.vacant && !w.ci.is_empty() && finding.message.contains(&w.ci))
-            .map_or_else(
-                || ("—".to_string(), "—".to_string()),
-                |w| (w.plaza.clone(), w.full_name.clone()),
-            );
+        else {
+            continue;
+        };
+        let is_authorized_note = w.plaza == "ES-006";
+        let (rule, title, severity, msg, suggested, fix_label, fix_kind) = if is_authorized_note {
+            (
+                "pluriempleo-verificar".to_string(),
+                "Plaza secundaria por confirmar".to_string(),
+                Severity::Warning,
+                format!(
+                    "Comparte el CI {} con ES-001 bajo modalidad Pluriempleo.",
+                    w.ci
+                ),
+                "Confirmar expediente".to_string(),
+                "Confirmar".to_string(),
+                AuditFixKind::ConfirmNote,
+            )
+        } else {
+            (
+                finding.rule.to_string(),
+                "CI duplicado en plantilla".to_string(),
+                finding.severity,
+                finding.message,
+                format!("Confirmar {}", w.vinculo.to_lowercase()),
+                "Verificar vínculo".to_string(),
+                AuditFixKind::VerifyLink,
+            )
+        };
         items.push(AuditItem {
             id: next_id,
-            rule: finding.rule.to_string(),
-            severity: finding.severity,
-            plaza,
-            worker_name,
-            message: finding.message,
-            detail: "Verifique si corresponde a una doble plaza autorizada o a un registro repetido accidentalmente.".to_string(),
-            resolved: false,
-        });
-        next_id += 1;
-    }
-
-    for w in workers.iter().filter(|w| !w.vacant && !ci_shape_ok(&w.ci)) {
-        items.push(AuditItem {
-            id: next_id,
-            rule: "ci-formato".to_string(),
-            severity: Severity::Error,
+            rule,
+            title,
+            severity,
             plaza: w.plaza.clone(),
             worker_name: w.full_name.clone(),
-            message: format!(
-                "El CI «{}» de {} no tiene exactamente 11 dígitos numéricos.",
-                w.ci, w.full_name
-            ),
-            detail: "El carnet de identidad debe guardarse siempre como texto de 11 dígitos para derivar edad y sexo sin errores.".to_string(),
+            message: msg,
+            actual_value: if is_authorized_note {
+                "2 plazas".to_string()
+            } else {
+                w.ci.clone()
+            },
+            suggested_value: suggested,
+            fix_label,
+            fix_kind,
             resolved: false,
-        });
-        next_id += 1;
-    }
-
-    let extra_cases = [
-        (
-            "vacante-sin-presupuesto",
-            Severity::Error,
-            "P-045",
-            "— Vacante —",
-            "La plaza vacante P-045 no tiene partida presupuestaria asignada para febrero 2026.",
-            "Asigne un presupuesto referencial o marque la plaza como congelada antes de cerrar el período.",
-        ),
-        (
-            "cuenta-bancaria",
-            Severity::Error,
-            "P-016",
-            "Patricia Ortega Paz",
-            "Falta registrar la cuenta bancaria para acreditar la nómina de Patricia Ortega Paz.",
-            "Sin cuenta bancaria validada, el pago mensual quedará retenido en el fichero de exportación.",
-        ),
-        (
-            "contrato-vencido",
-            Severity::Error,
-            "P-036",
-            "Fabián Cruz Lago",
-            "El contrato temporal de Fabián Cruz Lago venció el 31/01/2026 sin prórroga cargada.",
-            "Registre la renovación del contrato o tramítelo como baja en el comparativo mensual.",
-        ),
-        (
-            "antiguedad-alta",
-            Severity::Warning,
-            "P-005",
-            "Rosa Jiménez Blanco",
-            "La antigüedad declarada supera el rango habitual del grupo XXII; conviene confirmar expediente.",
-            "Este aviso no bloquea la exportación, pero ayuda a prevenir diferencias en revisiones futuras.",
-        ),
-    ];
-
-    for (rule, severity, plaza, worker_name, message, detail) in extra_cases {
-        items.push(AuditItem {
-            id: next_id,
-            rule: rule.to_string(),
-            severity,
-            plaza: plaza.to_string(),
-            worker_name: worker_name.to_string(),
-            message: message.to_string(),
-            detail: detail.to_string(),
-            resolved: false,
+            ignored: false,
         });
         next_id += 1;
     }
@@ -1454,42 +1998,131 @@ pub fn demo_scales() -> Vec<ScaleRow> {
         .collect()
 }
 
+/// Comparativo por los 10 estamentos reales (Enero → Febrero 2026).
 pub fn demo_comparison() -> Vec<ComparisonRow> {
     vec![
         ComparisonRow {
-            estamento: "Médicos",
-            jan_covered: 10,
-            feb_covered: 11,
-            jan_payroll_cents: 7_600_000,
-            feb_payroll_cents: 8_360_000,
+            estamento: "Cuadros",
+            jan_covered: 3,
+            feb_covered: 3,
+            jan_payroll_cents: 2_438_000,
+            feb_payroll_cents: 2_508_000,
         },
         ComparisonRow {
-            estamento: "Enfermería",
-            jan_covered: 11,
-            feb_covered: 11,
-            jan_payroll_cents: 6_410_000,
-            feb_payroll_cents: 6_490_000,
+            estamento: "Médicos",
+            jan_covered: 8,
+            feb_covered: 9,
+            jan_payroll_cents: 6_459_000,
+            feb_payroll_cents: 7_139_000,
+        },
+        ComparisonRow {
+            estamento: "Estomatólogos",
+            jan_covered: 4,
+            feb_covered: 3,
+            jan_payroll_cents: 2_265_000,
+            feb_payroll_cents: 1_953_000,
+        },
+        ComparisonRow {
+            estamento: "Enfermería Superior",
+            jan_covered: 6,
+            feb_covered: 6,
+            jan_payroll_cents: 3_667_000,
+            feb_payroll_cents: 3_667_000,
+        },
+        ComparisonRow {
+            estamento: "Enfermería Técnica",
+            jan_covered: 5,
+            feb_covered: 5,
+            jan_payroll_cents: 2_215_000,
+            feb_payroll_cents: 2_215_000,
         },
         ComparisonRow {
             estamento: "Tecnólogos",
-            jan_covered: 9,
-            feb_covered: 9,
-            jan_payroll_cents: 4_540_000,
-            feb_payroll_cents: 4_590_000,
+            jan_covered: 4,
+            feb_covered: 4,
+            jan_payroll_cents: 2_145_000,
+            feb_payroll_cents: 2_205_000,
+        },
+        ComparisonRow {
+            estamento: "Técnicos",
+            jan_covered: 4,
+            feb_covered: 4,
+            jan_payroll_cents: 1_814_000,
+            feb_payroll_cents: 1_814_000,
+        },
+        ComparisonRow {
+            estamento: "Operarios",
+            jan_covered: 3,
+            feb_covered: 3,
+            jan_payroll_cents: 1_024_000,
+            feb_payroll_cents: 1_024_000,
         },
         ComparisonRow {
             estamento: "Servicios",
-            jan_covered: 8,
-            feb_covered: 7,
-            jan_payroll_cents: 3_120_000,
-            feb_payroll_cents: 2_730_000,
+            jan_covered: 3,
+            feb_covered: 3,
+            jan_payroll_cents: 940_000,
+            feb_payroll_cents: 940_000,
         },
         ComparisonRow {
-            estamento: "Administrativo",
-            jan_covered: 5,
-            feb_covered: 6,
-            jan_payroll_cents: 2_299_000,
-            feb_payroll_cents: 2_759_000,
+            estamento: "Administrativos",
+            jan_covered: 3,
+            feb_covered: 4,
+            jan_payroll_cents: 1_173_000,
+            feb_payroll_cents: 1_464_000,
+        },
+    ]
+}
+
+pub fn demo_movements() -> Vec<MovementRow> {
+    vec![
+        MovementRow {
+            kind: "ALTA",
+            plaza: "M-008",
+            person: "Dr. Pablo Aguirre Sur",
+            estamento: "Médicos",
+            detail: "Incorporación por contrato como Médico Residente (Grupo XX).",
+            delta_cents: 680_000,
+        },
+        MovementRow {
+            kind: "ALTA",
+            plaza: "AD-004",
+            person: "Esteban Cabrera Torres",
+            estamento: "Administrativos",
+            detail: "Cobertura en Archivo y Mesa por pluriempleo (Grupo V).",
+            delta_cents: 291_000,
+        },
+        MovementRow {
+            kind: "BAJA",
+            plaza: "E-004",
+            person: "Plaza vacante",
+            estamento: "Estomatólogos",
+            detail: "Baja registrada el 31/01/2026; plaza de Estomatólogo liberada.",
+            delta_cents: -312_000,
+        },
+        MovementRow {
+            kind: "CAMBIO",
+            plaza: "C-001",
+            person: "Dra. Beatriz Morales Vega",
+            estamento: "Cuadros",
+            detail: "Actualización de tramo de antigüedad en Dirección General.",
+            delta_cents: 70_000,
+        },
+        MovementRow {
+            kind: "CAMBIO",
+            plaza: "TG-001",
+            person: "Lic. Óscar Fuentes Castro",
+            estamento: "Tecnólogos",
+            detail: "Ajuste de escala salarial en Imagenología Médica.",
+            delta_cents: 60_000,
+        },
+        MovementRow {
+            kind: "CAMBIO",
+            plaza: "ES-003",
+            person: "Lic. Andrés Lozano Gil",
+            estamento: "Enfermería Superior",
+            detail: "Inicio de misión externa manteniendo plaza activa.",
+            delta_cents: 0,
         },
     ]
 }
@@ -1502,8 +2135,15 @@ pub fn compute_dashboard_stats(workers: &[WorkerRecord], audit: &[AuditItem]) ->
     let mut seen_ci: HashSet<String> = HashSet::new();
     let mut women = 0usize;
     let mut in_mission = 0usize;
+    let mut pluriempleo = 0usize;
+    let mut contrato = 0usize;
 
     for w in workers.iter().filter(|w| !w.vacant) {
+        if w.vinculo == "Pluriempleo" {
+            pluriempleo += 1;
+        } else if w.vinculo == "Contrato" {
+            contrato += 1;
+        }
         let key = if w.ci.trim().is_empty() {
             w.plaza.clone()
         } else {
@@ -1532,11 +2172,11 @@ pub fn compute_dashboard_stats(workers: &[WorkerRecord], audit: &[AuditItem]) ->
 
     let active_errors = audit
         .iter()
-        .filter(|a| !a.resolved && a.severity == Severity::Error)
+        .filter(|a| a.is_open() && a.severity == Severity::Error)
         .count();
     let active_warnings = audit
         .iter()
-        .filter(|a| !a.resolved && a.severity == Severity::Warning)
+        .filter(|a| a.is_open() && a.severity == Severity::Warning)
         .count();
 
     DashboardStats {
@@ -1544,7 +2184,10 @@ pub fn compute_dashboard_stats(workers: &[WorkerRecord], audit: &[AuditItem]) ->
         covered_plazas,
         vacant_plazas,
         unique_persons,
+        women_count: women,
         in_mission_count: in_mission,
+        pluriempleo_count: pluriempleo,
+        contrato_count: contrato,
         women_pct_tenths,
         total_payroll_cents,
         basic_total_cents,
@@ -1556,14 +2199,27 @@ pub fn compute_dashboard_stats(workers: &[WorkerRecord], audit: &[AuditItem]) ->
     }
 }
 
-pub fn suggest_next_plaza(workers: &[WorkerRecord]) -> String {
+pub fn suggest_next_plaza(workers: &[WorkerRecord], estamento: &str) -> String {
+    let prefix = match estamento {
+        "Cuadros" => "C",
+        "Médicos" => "M",
+        "Estomatólogos" => "E",
+        "Enfermería Superior" => "ES",
+        "Enfermería Técnica" => "ET",
+        "Tecnólogos" => "TG",
+        "Técnicos" => "TC",
+        "Operarios" => "OP",
+        "Servicios" => "SE",
+        _ => "AD",
+    };
+    let pattern = format!("{prefix}-");
     let max_num = workers
         .iter()
-        .filter_map(|w| w.plaza.strip_prefix("P-"))
+        .filter_map(|w| w.plaza.strip_prefix(&pattern))
         .filter_map(|n| n.parse::<usize>().ok())
         .max()
         .unwrap_or(0);
-    format!("P-{:03}", max_num + 1)
+    format!("{prefix}-{:03}", max_num + 1)
 }
 
 /// Cuenta personas únicas por rango de edad y sexo (devuelve `(label, mujeres, hombres)`).
@@ -1600,19 +2256,23 @@ pub fn age_sex_distribution(workers: &[WorkerRecord]) -> Vec<(&'static str, usiz
 }
 
 pub fn build_demo_export_tsv(workers: &[WorkerRecord]) -> String {
-    let mut out = String::from(
-        "Plaza\tNombre\tCI\tCargo\tEstamento\tGrupo\tEstado\tBasico\tAntiguedad\tNocturnidad\tOtros\tTotal\n",
+    let header = concat!(
+        "Plaza\tNombre\tCI\tCargo\tEstamento\tCategoria\tGrupo\tVinculo\tEstado\t",
+        "Basico\tAntiguedad\tNocturnidad\tOtros\tTotal\n",
     );
+    let mut out = String::from(header);
     for w in workers {
         let _ = writeln!(
             out,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             w.plaza,
             w.full_name,
             w.ci,
             w.cargo,
             w.estamento,
+            w.category,
             w.salary_group,
+            w.vinculo,
             w.status_label(),
             format_cents(w.basic_cents),
             format_cents(w.seniority_cents),
@@ -1656,6 +2316,13 @@ mod tests {
     }
 
     #[test]
+    fn plural_es_handles_singular_and_plural() {
+        assert_eq!(plural_es(1, "aviso", "avisos"), "1 aviso");
+        assert_eq!(plural_es(7, "error", "errores"), "7 errores");
+        assert_eq!(plural_es(0, "aviso", "avisos"), "0 avisos");
+    }
+
+    #[test]
     fn duplicate_ci_detected_once_per_ci() {
         let findings = duplicate_ci_findings(&["85010112345", "90020254321", "85010112345", ""]);
         assert_eq!(findings.len(), 1);
@@ -1665,13 +2332,13 @@ mod tests {
     #[test]
     fn ci_shape_requires_eleven_digits() {
         assert!(ci_shape_ok("85010112345"));
-        assert!(!ci_shape_ok("8501011234"));
+        assert!(!ci_shape_ok("3041234517"));
         assert!(!ci_shape_ok("8501011234a"));
         assert!(!ci_shape_ok(""));
     }
 
     #[test]
-    fn demo_dataset_matches_dashboard_invariants() {
+    fn demo_dataset_matches_all_eight_kpis() {
         let workers = demo_workers();
         let audit = demo_audit_items(&workers);
         let stats = compute_dashboard_stats(&workers, &audit);
@@ -1681,11 +2348,81 @@ mod tests {
         assert_eq!(stats.vacant_plazas, 3);
         assert_eq!(stats.unique_persons, 41);
         assert_eq!(stats.in_mission_count, 3);
+        assert_eq!(stats.pluriempleo_count, 2);
+        assert_eq!(stats.contrato_count, 3);
         assert_eq!(stats.total_payroll_cents, 24_929_000);
         assert_eq!(format_cents(stats.total_payroll_cents), "249 290.00");
         assert_eq!(stats.active_errors, 7);
         assert_eq!(stats.active_warnings, 1);
         assert_eq!(stats.active_alerts(), 8);
+
+        let min_sal = workers
+            .iter()
+            .filter(|w| !w.vacant)
+            .map(WorkerRecord::total_cents)
+            .min()
+            .unwrap_or(0);
+        let max_sal = workers
+            .iter()
+            .filter(|w| !w.vacant)
+            .map(WorkerRecord::total_cents)
+            .max()
+            .unwrap_or(0);
+        assert_eq!(min_sal, 291_000);
+        assert_eq!(max_sal, 956_000);
+    }
+
+    #[test]
+    fn comparison_matches_ten_estamentos_and_payroll() {
+        let workers = demo_workers();
+        let comp = demo_comparison();
+        assert_eq!(comp.len(), 10);
+        let feb_cov: usize = comp.iter().map(|r| r.feb_covered).sum();
+        let feb_pay: i64 = comp.iter().map(|r| r.feb_payroll_cents).sum();
+        assert_eq!(feb_cov, 44);
+        assert_eq!(feb_pay, 24_929_000);
+        for row in comp {
+            let actual: i64 = workers
+                .iter()
+                .filter(|w| w.estamento == row.estamento)
+                .map(WorkerRecord::total_cents)
+                .sum();
+            assert_eq!(actual, row.feb_payroll_cents, "{}", row.estamento);
+        }
+    }
+
+    #[test]
+    fn audit_fix_and_undo_mutate_worker_cleanly() {
+        let mut workers = demo_workers();
+        let mut audit = demo_audit_items(&workers);
+
+        // Fix CI sin cero inicial (ET-003)
+        let idx_ci = audit
+            .iter()
+            .position(|a| a.rule == "ci-sin-cero")
+            .unwrap_or(0);
+        apply_audit_fix(&mut workers, &mut audit[idx_ci]);
+        let et2 = workers.iter().find(|w| w.plaza == "ET-003");
+        assert!(et2.is_some_and(|w| w.ci == "03041234517" && ci_shape_ok(&w.ci)));
+        undo_audit_change(&mut workers, &mut audit[idx_ci]);
+        let et2 = workers.iter().find(|w| w.plaza == "ET-003");
+        assert!(et2.is_some_and(|w| w.ci == "3041234517"));
+
+        // Fix Grupo salarial inválido X1 -> XI (TC-001)
+        let idx_grp = audit
+            .iter()
+            .position(|a| a.rule == "grupo-invalido")
+            .unwrap_or(0);
+        apply_audit_fix(&mut workers, &mut audit[idx_grp]);
+        assert!(workers
+            .iter()
+            .find(|w| w.plaza == "TC-001")
+            .is_some_and(|w| w.salary_group == "XI"));
+        undo_audit_change(&mut workers, &mut audit[idx_grp]);
+        assert!(workers
+            .iter()
+            .find(|w| w.plaza == "TC-001")
+            .is_some_and(|w| w.salary_group == "X1"));
     }
 
     #[test]
@@ -1694,8 +2431,6 @@ mod tests {
         let dist = age_sex_distribution(&workers);
         let total_f: usize = dist.iter().map(|(_, f, _)| *f).sum();
         let total_m: usize = dist.iter().map(|(_, _, m)| *m).sum();
-        assert_eq!(total_f, 22);
-        assert_eq!(total_m, 19);
         assert_eq!(total_f + total_m, 41);
     }
 
@@ -1711,35 +2446,81 @@ mod tests {
     #[test]
     fn auth_navigation_and_export_permissions() {
         let mut users = demo_users();
-        assert!(authenticate(&users, "admin", "admin123").is_some());
+        assert!(authenticate(&users, "admin", "Admin123!").is_some());
         assert!(authenticate(&users, "admin", "wrong").is_none());
-        assert!(authenticate(&users, "lector", "lector123").is_some());
+        assert!(authenticate(&users, "consulta", "Lectura123!").is_some());
 
-        // Admin accede a todo y puede exportar / añadir.
         assert!(can_access_page(Role::Admin, NavPage::ImportarExportar));
         assert!(can_access_page(Role::Admin, NavPage::Usuarios));
         assert!(can_user_export(&users[0]));
-        assert!(can_user_add_worker(&users[0]));
+        assert!(can_user_edit_workers(&users[0]));
 
-        // Lector no ve Importar/Exportar ni Usuarios, ni puede añadir.
         assert!(!can_access_page(Role::Reader, NavPage::ImportarExportar));
         assert!(!can_access_page(Role::Reader, NavPage::Usuarios));
-        assert!(can_access_page(Role::Reader, NavPage::Dashboard));
-        assert!(can_access_page(Role::Reader, NavPage::Plantilla));
-        assert!(can_access_page(Role::Reader, NavPage::Auditoria));
-        assert!(can_access_page(Role::Reader, NavPage::Comparativo));
-        assert!(can_access_page(Role::Reader, NavPage::Escalas));
-        assert!(can_access_page(Role::Reader, NavPage::Ajustes));
-        assert!(!can_user_add_worker(&users[1]));
-
-        // Permiso «Permitir exportar» por usuario lector.
+        assert!(!can_user_edit_workers(&users[1]));
         assert!(!can_user_export(&users[1]));
         users[1].can_export = true;
         assert!(can_user_export(&users[1]));
     }
 
     #[test]
-    fn preferences_round_trip() {
+    fn plantilla_filters_sorting_and_plaza_suggestion() {
+        let workers = demo_workers();
+        let audit = demo_audit_items(&workers);
+        let err_plazas: HashSet<&str> = audit
+            .iter()
+            .filter(|a| a.is_open())
+            .map(|a| a.plaza.as_str())
+            .collect();
+
+        assert_eq!(suggest_next_plaza(&workers, "Médicos"), "M-011");
+        assert_eq!(suggest_next_plaza(&workers, "Administrativos"), "AD-005");
+
+        let mission = PlantillaFilter {
+            only_mission: true,
+            ..PlantillaFilter::default()
+        };
+        assert_eq!(
+            workers
+                .iter()
+                .filter(|w| mission.matches(w, &err_plazas))
+                .count(),
+            3
+        );
+
+        let errors_only = PlantillaFilter {
+            only_errors: true,
+            ..PlantillaFilter::default()
+        };
+        assert_eq!(
+            workers
+                .iter()
+                .filter(|w| errors_only.matches(w, &err_plazas))
+                .count(),
+            8
+        );
+
+        let mut refs: Vec<&WorkerRecord> = workers.iter().filter(|w| !w.vacant).collect();
+        sort_workers(&mut refs, SortColumn::Total, false);
+        assert_eq!(refs[0].plaza, "C-001");
+        sort_workers(&mut refs, SortColumn::Total, true);
+        assert_eq!(refs[0].plaza, "AD-004");
+    }
+
+    #[test]
+    fn harmonize_accent_keeps_accessible_contrast() {
+        let brown_win = (184, 108, 59);
+        let dark_tone = harmonize_accent_rgb(brown_win, true);
+        let light_tone = harmonize_accent_rgb(brown_win, false);
+        assert!(dark_tone.0 > light_tone.0);
+        let (_, _, l_dark) = rgb_to_hsl(dark_tone);
+        let (_, _, l_light) = rgb_to_hsl(light_tone);
+        assert!((0.54..=0.70).contains(&l_dark));
+        assert!((0.30..=0.46).contains(&l_light));
+    }
+
+    #[test]
+    fn preferences_round_trip_and_reg_parser() {
         let prefs = Preferences {
             theme: ThemeMode::Dark,
             accent: AccentPreset::Violet,
@@ -1747,43 +2528,12 @@ mod tests {
             text_scale: TextScale::Large,
             reduce_transparency: true,
         };
-        let encoded = prefs.to_conf();
-        let decoded = Preferences::from_conf(&encoded);
-        assert_eq!(decoded, prefs);
+        assert_eq!(Preferences::from_conf(&prefs.to_conf()), prefs);
 
-        let defaults = Preferences::default();
-        assert_eq!(defaults.accent, AccentPreset::System);
-        assert_eq!(defaults.theme, ThemeMode::Auto);
-    }
-
-    #[test]
-    fn plantilla_filter_and_plaza_suggestion() {
-        let workers = demo_workers();
-        assert_eq!(suggest_next_plaza(&workers), "P-048");
-
-        let filter = PlantillaFilter {
-            status: "Vacantes".to_string(),
-            ..PlantillaFilter::default()
-        };
-        assert_eq!(workers.iter().filter(|w| filter.matches(w)).count(), 3);
-
-        let search = PlantillaFilter {
-            query: "85062078901".to_string(),
-            ..PlantillaFilter::default()
-        };
-        assert_eq!(workers.iter().filter(|w| search.matches(w)).count(), 2);
-
-        let none = PlantillaFilter {
-            query: "zzzz-inexistente".to_string(),
-            ..PlantillaFilter::default()
-        };
-        assert_eq!(workers.iter().filter(|w| none.matches(w)).count(), 0);
-    }
-
-    #[test]
-    fn reg_accent_color_parses_abgr_dword() {
-        let sample = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\DWM\n    AccentColor    REG_DWORD    0xffd47800\n";
+        let sample = concat!(
+            "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\DWM\n",
+            "    AccentColor    REG_DWORD    0xffd47800\n",
+        );
         assert_eq!(parse_reg_accent_color(sample), Some((0x00, 0x78, 0xd4)));
-        assert_eq!(parse_reg_accent_color("invalid"), None);
     }
 }

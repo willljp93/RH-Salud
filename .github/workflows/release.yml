@@ -43,12 +43,14 @@ jobs:
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 
-          # 1) Portable: ZIP con el ejecutable, sin instalar nada.
+          # 1) Portable: ZIP único con el ejecutable, sin instalar nada.
+          if (Test-Path dist) { Remove-Item -Recurse -Force dist }
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target/release/rh-salud.exe dist/
           Copy-Item README.md dist/
           Copy-Item CHANGELOG.md dist/
           $zip = "RH-Salud-v$version-win64-portable.zip"
+          if (Test-Path $zip) { Remove-Item -Force $zip }
           Compress-Archive -Path dist/* -DestinationPath $zip -Force
 
           # 2) Instalable: instalador Inno Setup por usuario, con acceso en el
@@ -80,13 +82,26 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" "$env:ZIP_NAME" "$env:INSTALLER_NAME" "SHA256SUMS.txt" --title "RH Salud ${{ github.ref_name }}" --notes "Dos formas de usarla: el ZIP portable, sin instalar, y el instalador para Windows. Consulta CHANGELOG.md para las novedades. Datos reales nunca viajan en el repositorio ni en la release."
 
-      - name: Subir artefactos (ejecución manual)
+      - name: Subir artefacto portable (ejecución manual)
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: rh-salud-win64-release-bundle
-          path: |
-            ${{ env.ZIP_NAME }}
-            ${{ env.INSTALLER_NAME }}
-            SHA256SUMS.txt
+          name: rh-salud-win64-release-portable
+          path: ${{ env.ZIP_NAME }}
+          if-no-files-found: error
+
+      - name: Subir instalador (ejecución manual)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rh-salud-win64-release-installer
+          path: ${{ env.INSTALLER_NAME }}
+          if-no-files-found: error
+
+      - name: Subir checksums (ejecución manual)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rh-salud-win64-release-checksums
+          path: SHA256SUMS.txt
           if-no-files-found: error
