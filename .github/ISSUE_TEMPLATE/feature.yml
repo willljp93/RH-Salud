@@ -1,0 +1,36 @@
+name: Propuesta de mejora
+description: Una función u opción que echas en falta
+title: "[Mejora] "
+labels: ["mejora"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Cuéntanos el problema que quieres resolver. Sin datos reales de
+        trabajadores, por favor: ejemplos ficticios.
+  - type: textarea
+    id: problema
+    attributes:
+      label: Problema o necesidad
+      description: Qué intentas hacer hoy y qué te lo impide o te lo hace lento.
+    validations:
+      required: true
+  - type: textarea
+    id: propuesta
+    attributes:
+      label: Cómo lo imaginas
+      description: Pantalla, botón, opción… lo que se te ocurra.
+  - type: dropdown
+    id: zona
+    attributes:
+      label: Zona de la app
+      options:
+        - Dashboard
+        - Plantilla y nómina
+        - Auditoría
+        - Comparativo mensual
+        - Importar / Exportar Excel
+        - Escalas
+        - Usuarios y permisos
+        - Apariencia
+        - Otra

@@ -3,7 +3,7 @@ name = "rh-salud"
 version = "0.1.0"
 edition = "2021"
 description = "RH Salud: plantilla y nómina de salud para Windows (Rust + Slint)"
-license-file = "LICENSE.md"
+license = "MIT"
 
 [[bin]]
 name = "rh-salud"

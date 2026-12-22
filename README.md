@@ -53,3 +53,14 @@ reducirlas.
 
 La interfaz usa [Slint](https://slint.dev) bajo su licencia royalty-free para
 escritorio, con atribución AboutSlint en la app.
+
+## Documentación
+
+- [Arquitectura](docs/ARQUITECTURA.md)
+- [Versionado y releases](docs/VERSIONADO_Y_RELEASES.md)
+- [Contribuir](CONTRIBUTING.md) · [Seguridad](SECURITY.md) ·
+  [Código de conducta](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
+
+## Licencia
+
+[MIT](LICENSE.md) © 2026 William Jiménez Puentes.

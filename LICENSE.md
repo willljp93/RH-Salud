@@ -1,10 +1,21 @@
-# Licencia
+MIT License
 
-Copyright © 2026 William Jiménez Puentes. Todos los derechos reservados por ahora.
+Copyright (c) 2026 William Jiménez Puentes
 
-La licencia definitiva del proyecto está pendiente de decisión del autor.
-El código se publica en GitHub para compilarlo con GitHub Actions y probarlo;
-eso no concede permiso de reutilización mientras no se elija una licencia.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-La interfaz usa Slint bajo su licencia royalty-free para escritorio, con la
-atribución AboutSlint visible en la aplicación.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
