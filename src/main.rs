@@ -12,6 +12,7 @@ use slint::{Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, Vec
 use crate::core::{
     AccentPreset, ActivityEntry, AuditItem, DensityMode, NavPage, PlantillaFilter, Preferences,
     Role, ScaleRow, Severity, TextScale, ThemeMode, UserAccount, WorkerRecord, ACTIVE_MONTH,
+    PREV_MONTH,
 };
 
 slint::include_modules!();
@@ -42,11 +43,17 @@ impl AppState {
         let prefs = core::load_preferences();
         let system_accent = core::read_system_accent_rgb();
         let init_msg = format!("Base ficticia cargada: 47 plazas y 8 alertas en {ACTIVE_MONTH}.");
+        let comp_msg = format!("Comparativo disponible: {PREV_MONTH} → {ACTIVE_MONTH}.");
         let activity = vec![
             ActivityEntry {
                 timestamp: "08:00".to_string(),
                 actor: "sistema".to_string(),
                 action: init_msg,
+            },
+            ActivityEntry {
+                timestamp: "08:02".to_string(),
+                actor: "sistema".to_string(),
+                action: comp_msg,
             },
             ActivityEntry {
                 timestamp: "08:05".to_string(),
@@ -328,7 +335,7 @@ fn sync_workers(ui: &AppWindow, state: &AppState) {
     if !state.filter.query.trim().is_empty() {
         chips.push(format!("Búsqueda: «{}»", state.filter.query.trim()));
     }
-    ui.set_has_active_filter(!chips.is_empty());
+    ui.set_has_active_filter(!state.filter.is_empty());
     ui.set_active_filter_summary(chips.join(" · ").into());
 }
 

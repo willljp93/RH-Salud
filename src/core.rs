@@ -308,14 +308,6 @@ pub enum DensityMode {
 }
 
 impl DensityMode {
-    pub fn from_index(idx: i32) -> Self {
-        if idx == 1 {
-            DensityMode::Compact
-        } else {
-            DensityMode::Comfortable
-        }
-    }
-
     pub fn as_key(self) -> &'static str {
         match self {
             DensityMode::Comfortable => "comoda",
@@ -339,14 +331,6 @@ pub enum TextScale {
 }
 
 impl TextScale {
-    pub fn from_index(idx: i32) -> Self {
-        if idx == 1 {
-            TextScale::Large
-        } else {
-            TextScale::Normal
-        }
-    }
-
     pub fn as_key(self) -> &'static str {
         match self {
             TextScale::Normal => "normal",
@@ -1535,11 +1519,9 @@ pub fn compute_dashboard_stats(workers: &[WorkerRecord], audit: &[AuditItem]) ->
         }
     }
     let unique_persons = seen_ci.len();
-    let women_pct_tenths = if unique_persons == 0 {
-        0
-    } else {
-        (women * 1000 + unique_persons / 2) / unique_persons
-    };
+    let women_pct_tenths = (women * 1000 + unique_persons / 2)
+        .checked_div(unique_persons)
+        .unwrap_or(0);
 
     let basic_total_cents: i64 = workers.iter().map(|w| w.basic_cents).sum();
     let seniority_total_cents: i64 = workers.iter().map(|w| w.seniority_cents).sum();
