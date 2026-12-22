@@ -460,41 +460,41 @@ impl ColAlign {
 
 pub const DEFAULT_NOMINA_ALIGN: [ColAlign; 12] = [
     ColAlign::Center, // 0 Plaza
-    ColAlign::Left,   // 1 Nombre y apellidos
+    ColAlign::Left, // 1 Nombre y apellidos
     ColAlign::Center, // 2 CI
-    ColAlign::Left,   // 3 Estamento
+    ColAlign::Left, // 3 Estamento
     ColAlign::Center, // 4 Cat.
     ColAlign::Center, // 5 Grupo
-    ColAlign::Left,   // 6 Cargo actual
-    ColAlign::Right,  // 7 Salario escala
-    ColAlign::Right,  // 8 Antigüedad
-    ColAlign::Right,  // 9 Adicionales
+    ColAlign::Left, // 6 Cargo actual
+    ColAlign::Right, // 7 Salario escala
+    ColAlign::Right, // 8 Antigüedad
+    ColAlign::Right, // 9 Adicionales
     ColAlign::Center, // 10 Vínculo
-    ColAlign::Right,  // 11 Total a cobrar
+    ColAlign::Right, // 11 Total a cobrar
 ];
 
 pub const DEFAULT_COMP_ALIGN: [ColAlign; 6] = [
-    ColAlign::Left,   // 0 Estamento
+    ColAlign::Left, // 0 Estamento
     ColAlign::Center, // 1 Ene cub.
     ColAlign::Center, // 2 Feb cub.
-    ColAlign::Right,  // 3 Nómina ene
-    ColAlign::Right,  // 4 Nómina feb
-    ColAlign::Right,  // 5 Diferencia
+    ColAlign::Right, // 3 Nómina ene
+    ColAlign::Right, // 4 Nómina feb
+    ColAlign::Right, // 5 Diferencia
 ];
 
 pub const DEFAULT_SCALE_ALIGN: [ColAlign; 6] = [
     ColAlign::Center, // 0 Grupo
-    ColAlign::Right,  // 1 Salario básico
-    ColAlign::Right,  // 2 Antigüedad
-    ColAlign::Right,  // 3 Nocturnidad
-    ColAlign::Right,  // 4 Otros
-    ColAlign::Right,  // 5 Total escala
+    ColAlign::Right, // 1 Salario básico
+    ColAlign::Right, // 2 Antigüedad
+    ColAlign::Right, // 3 Nocturnidad
+    ColAlign::Right, // 4 Otros
+    ColAlign::Right, // 5 Total escala
 ];
 
 pub const DEFAULT_ACTIVITY_ALIGN: [ColAlign; 3] = [
     ColAlign::Center, // 0 Hora
     ColAlign::Center, // 1 Usuario
-    ColAlign::Left,   // 2 Acción
+    ColAlign::Left, // 2 Acción
 ];
 
 fn encode_aligns(aligns: &[ColAlign]) -> String {
@@ -2793,10 +2793,7 @@ pub fn age_sex_distribution(workers: &[WorkerRecord]) -> Vec<(&'static str, usiz
 }
 
 pub fn build_clean_template_tsv() -> String {
-    let headers: Vec<&str> = FIXED_EXCEL_COLUMNS
-        .iter()
-        .map(|f| f.excel_header)
-        .collect();
+    let headers: Vec<&str> = FIXED_EXCEL_COLUMNS.iter().map(|f| f.excel_header).collect();
     let mut out = headers.join("\t");
     out.push('\n');
     out

@@ -525,7 +525,11 @@ fn sync_comparison(ui: &AppWindow, state: &AppState) {
     let delta = total_feb - total_jan;
     let delta_sign = if delta > 0 { "+" } else { "" };
 
-    core::sort_comparison(&mut rows, state.prefs.comp_sort_col, state.prefs.comp_sort_asc);
+    core::sort_comparison(
+        &mut rows,
+        state.prefs.comp_sort_col,
+        state.prefs.comp_sort_asc,
+    );
 
     ui.set_comp_sort_col(state.prefs.comp_sort_col);
     ui.set_comp_sort_asc(state.prefs.comp_sort_asc);
@@ -1322,12 +1326,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             sync_scales(&app, &st);
             sync_users_and_activity(&app, &st);
             sync_table_settings(&app, &st);
-            show_toast(
-                &app,
-                &timer,
-                "Ajustes de tabla restaurados por defecto.",
-                1,
-            );
+            show_toast(&app, &timer, "Ajustes de tabla restaurados por defecto.", 1);
         });
     }
 
