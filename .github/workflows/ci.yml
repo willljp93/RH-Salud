@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows (fmt, clippy, test, build)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Rust estable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Caché de compilación
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "rh-salud-win64"
+
+      - name: Formato
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --all-targets
+
+      - name: Compilar release con etiqueta de build
+        shell: pwsh
+        run: |
+          $short = "${{ github.sha }}".Substring(0, 7)
+          $env:RH_BUILD_LABEL = "build ${{ github.run_number }} ($short)"
+          cargo build --release
+
+      - name: Empaquetar artefacto de prueba
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/rh-salud.exe dist/
+          Copy-Item README.md dist/
+          Copy-Item CHANGELOG.md dist/
+          Compress-Archive -Path dist/* -DestinationPath rh-salud-win64-test-bundle.zip -Force
+
+      - name: Subir artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: rh-salud-win64-test-bundle
+          path: rh-salud-win64-test-bundle.zip
+          if-no-files-found: error
