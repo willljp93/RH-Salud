@@ -16,7 +16,7 @@ pub fn format_cents(cents: i64) -> String {
     let whole_str = whole.to_string();
     let mut grouped = String::new();
     for (i, ch) in whole_str.chars().enumerate() {
-        if i > 0 && (whole_str.len() - i) % 3 == 0 {
+        if i > 0 && (whole_str.len() - i).is_multiple_of(3) {
             grouped.push(' ');
         }
         grouped.push(ch);
@@ -25,6 +25,8 @@ pub fn format_cents(cents: i64) -> String {
 }
 
 /// Un hallazgo de auditoría listo para mostrarse en lenguaje llano.
+// Todavía sin conectar a la interfaz; lo cubren los tests del núcleo.
+#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuditFinding {
     pub rule: &'static str,
@@ -32,6 +34,7 @@ pub struct AuditFinding {
     pub message: String,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
     Error,
@@ -40,6 +43,7 @@ pub enum Severity {
 
 /// Detecta CI repetidos entre trabajadores activos.
 /// Un CI vacío no cuenta como duplicado: eso es otro hallazgo.
+#[allow(dead_code)]
 pub fn duplicate_ci_findings(cis: &[&str]) -> Vec<AuditFinding> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for ci in cis {
@@ -62,6 +66,7 @@ pub fn duplicate_ci_findings(cis: &[&str]) -> Vec<AuditFinding> {
 }
 
 /// Valida la forma básica de un CI cubano: 11 dígitos.
+#[allow(dead_code)]
 pub fn ci_shape_ok(ci: &str) -> bool {
     let ci = ci.trim();
     ci.len() == 11 && ci.chars().all(|c| c.is_ascii_digit())
@@ -75,7 +80,7 @@ mod tests {
     fn format_cents_groups_thousands() {
         assert_eq!(format_cents(24_929_000), "249 290.00");
         assert_eq!(format_cents(0), "0.00");
-        assert_eq!(format_cents(-123_45), "-123.45");
+        assert_eq!(format_cents(-12_345), "-123.45");
         assert_eq!(format_cents(5), "0.05");
     }
 
