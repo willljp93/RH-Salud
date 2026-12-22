@@ -458,43 +458,48 @@ impl ColAlign {
     }
 }
 
+// Columnas: 0 Plaza, 1 Nombre y apellidos, 2 CI, 3 Estamento, 4 Cat., 5 Grupo,
+// 6 Cargo actual, 7 Salario escala, 8 Antigüedad, 9 Adicionales, 10 Vínculo, 11 Total a cobrar.
 pub const DEFAULT_NOMINA_ALIGN: [ColAlign; 12] = [
-    ColAlign::Center, // 0 Plaza
-    ColAlign::Left, // 1 Nombre y apellidos
-    ColAlign::Center, // 2 CI
-    ColAlign::Left, // 3 Estamento
-    ColAlign::Center, // 4 Cat.
-    ColAlign::Center, // 5 Grupo
-    ColAlign::Left, // 6 Cargo actual
-    ColAlign::Right, // 7 Salario escala
-    ColAlign::Right, // 8 Antigüedad
-    ColAlign::Right, // 9 Adicionales
-    ColAlign::Center, // 10 Vínculo
-    ColAlign::Right, // 11 Total a cobrar
+    ColAlign::Center,
+    ColAlign::Left,
+    ColAlign::Center,
+    ColAlign::Left,
+    ColAlign::Center,
+    ColAlign::Center,
+    ColAlign::Left,
+    ColAlign::Right,
+    ColAlign::Right,
+    ColAlign::Right,
+    ColAlign::Center,
+    ColAlign::Right,
 ];
 
+// Columnas: 0 Estamento, 1 Ene cub., 2 Feb cub., 3 Nómina ene, 4 Nómina feb, 5 Diferencia.
 pub const DEFAULT_COMP_ALIGN: [ColAlign; 6] = [
-    ColAlign::Left, // 0 Estamento
-    ColAlign::Center, // 1 Ene cub.
-    ColAlign::Center, // 2 Feb cub.
-    ColAlign::Right, // 3 Nómina ene
-    ColAlign::Right, // 4 Nómina feb
-    ColAlign::Right, // 5 Diferencia
+    ColAlign::Left,
+    ColAlign::Center,
+    ColAlign::Center,
+    ColAlign::Right,
+    ColAlign::Right,
+    ColAlign::Right,
 ];
 
+// Columnas: 0 Grupo, 1 Salario básico, 2 Antigüedad, 3 Nocturnidad, 4 Otros, 5 Total escala.
 pub const DEFAULT_SCALE_ALIGN: [ColAlign; 6] = [
-    ColAlign::Center, // 0 Grupo
-    ColAlign::Right, // 1 Salario básico
-    ColAlign::Right, // 2 Antigüedad
-    ColAlign::Right, // 3 Nocturnidad
-    ColAlign::Right, // 4 Otros
-    ColAlign::Right, // 5 Total escala
+    ColAlign::Center,
+    ColAlign::Right,
+    ColAlign::Right,
+    ColAlign::Right,
+    ColAlign::Right,
+    ColAlign::Right,
 ];
 
+// Columnas: 0 Hora, 1 Usuario, 2 Acción.
 pub const DEFAULT_ACTIVITY_ALIGN: [ColAlign; 3] = [
-    ColAlign::Center, // 0 Hora
-    ColAlign::Center, // 1 Usuario
-    ColAlign::Left, // 2 Acción
+    ColAlign::Center,
+    ColAlign::Center,
+    ColAlign::Left,
 ];
 
 fn encode_aligns(aligns: &[ColAlign]) -> String {
