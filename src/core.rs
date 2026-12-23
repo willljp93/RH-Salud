@@ -11,7 +11,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const ACTIVE_MONTH: &str = "Febrero 2026";
+pub const ACTIVE_PERIOD: &str = "2026-02";
 pub const PREV_MONTH: &str = "Enero 2026";
+pub const PREV_PERIOD: &str = "2026-01";
+pub const OLDER_MONTH: &str = "Diciembre 2025";
+pub const OLDER_PERIOD: &str = "2025-12";
 
 pub const ESTAMENTOS: [&str; 10] = [
     "Cuadros",
@@ -157,6 +161,7 @@ pub struct UserAccount {
     pub password_demo: String,
     pub role: Role,
     pub can_export: bool,
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,7 +198,7 @@ impl NavPage {
             NavPage::Comparativo => "Comparativo mensual",
             NavPage::Escalas => "Escalas salariales IV–XXV",
             NavPage::ImportarExportar => "Importar / Exportar",
-            NavPage::Usuarios => "Usuarios y permisos",
+            NavPage::Usuarios => "Administración",
             NavPage::Ajustes => "Ajustes y apariencia",
         }
     }
@@ -203,7 +208,7 @@ impl NavPage {
 pub fn can_access_page(role: Role, page: NavPage) -> bool {
     match (role, page) {
         (Role::Admin, _) => true,
-        (Role::Reader, NavPage::ImportarExportar | NavPage::Usuarios) => false,
+        (Role::Reader, NavPage::Escalas | NavPage::ImportarExportar | NavPage::Usuarios) => false,
         (Role::Reader, _) => true,
     }
 }
@@ -499,6 +504,15 @@ pub const DEFAULT_SCALE_ALIGN: [ColAlign; 6] = [
 pub const DEFAULT_ACTIVITY_ALIGN: [ColAlign; 3] =
     [ColAlign::Center, ColAlign::Center, ColAlign::Left];
 
+pub const DEFAULT_NOMINA_WIDTHS: [i32; 12] =
+    [74, 220, 114, 150, 54, 68, 175, 96, 88, 96, 98, 112];
+
+pub const DEFAULT_COMP_WIDTHS: [i32; 6] = [180, 96, 96, 118, 118, 118];
+
+pub const DEFAULT_SCALE_WIDTHS: [i32; 6] = [90, 126, 118, 118, 108, 126];
+
+pub const DEFAULT_ACTIVITY_WIDTHS: [i32; 3] = [80, 126, 360];
+
 fn encode_aligns(aligns: &[ColAlign]) -> String {
     aligns
         .iter()
@@ -518,6 +532,27 @@ fn decode_aligns<const N: usize>(raw: &str, defaults: [ColAlign; N]) -> [ColAlig
     out
 }
 
+fn encode_widths(widths: &[i32]) -> String {
+    widths
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn decode_widths<const N: usize>(raw: &str, defaults: [i32; N]) -> [i32; N] {
+    let mut out = defaults;
+    for (i, part) in raw.split(',').enumerate() {
+        if i >= N {
+            break;
+        }
+        if let Ok(w) = part.trim().parse::<i32>() {
+            out[i] = w.clamp(48, 520);
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preferences {
     pub theme: ThemeMode,
@@ -528,16 +563,20 @@ pub struct Preferences {
     pub nomina_sort_col: i32,
     pub nomina_sort_asc: bool,
     pub nomina_align: [ColAlign; 12],
+    pub nomina_widths: [i32; 12],
     pub nomina_extra_cols: u8,
     pub comp_sort_col: i32,
     pub comp_sort_asc: bool,
     pub comp_align: [ColAlign; 6],
+    pub comp_widths: [i32; 6],
     pub scale_sort_col: i32,
     pub scale_sort_asc: bool,
     pub scale_align: [ColAlign; 6],
+    pub scale_widths: [i32; 6],
     pub activity_sort_col: i32,
     pub activity_sort_asc: bool,
     pub activity_align: [ColAlign; 3],
+    pub activity_widths: [i32; 3],
 }
 
 impl Default for Preferences {
@@ -551,16 +590,20 @@ impl Default for Preferences {
             nomina_sort_col: 0,
             nomina_sort_asc: true,
             nomina_align: DEFAULT_NOMINA_ALIGN,
+            nomina_widths: DEFAULT_NOMINA_WIDTHS,
             nomina_extra_cols: 0,
             comp_sort_col: 0,
             comp_sort_asc: true,
             comp_align: DEFAULT_COMP_ALIGN,
+            comp_widths: DEFAULT_COMP_WIDTHS,
             scale_sort_col: 0,
             scale_sort_asc: true,
             scale_align: DEFAULT_SCALE_ALIGN,
+            scale_widths: DEFAULT_SCALE_WIDTHS,
             activity_sort_col: 0,
             activity_sort_asc: false,
             activity_align: DEFAULT_ACTIVITY_ALIGN,
+            activity_widths: DEFAULT_ACTIVITY_WIDTHS,
         }
     }
 }
@@ -572,21 +615,25 @@ impl Preferences {
                 self.comp_sort_col = 0;
                 self.comp_sort_asc = true;
                 self.comp_align = DEFAULT_COMP_ALIGN;
+                self.comp_widths = DEFAULT_COMP_WIDTHS;
             }
             2 => {
                 self.scale_sort_col = 0;
                 self.scale_sort_asc = true;
                 self.scale_align = DEFAULT_SCALE_ALIGN;
+                self.scale_widths = DEFAULT_SCALE_WIDTHS;
             }
             3 => {
                 self.activity_sort_col = 0;
                 self.activity_sort_asc = false;
                 self.activity_align = DEFAULT_ACTIVITY_ALIGN;
+                self.activity_widths = DEFAULT_ACTIVITY_WIDTHS;
             }
             _ => {
                 self.nomina_sort_col = 0;
                 self.nomina_sort_asc = true;
                 self.nomina_align = DEFAULT_NOMINA_ALIGN;
+                self.nomina_widths = DEFAULT_NOMINA_WIDTHS;
                 self.nomina_extra_cols = 0;
             }
         }
@@ -596,10 +643,12 @@ impl Preferences {
         format!(
             concat!(
                 "theme={}\naccent={}\ndensity={}\ntext_scale={}\nreduce_transparency={}\n",
-                "nomina_sort_col={}\nnomina_sort_asc={}\nnomina_align={}\nnomina_extra_cols={}\n",
-                "comp_sort_col={}\ncomp_sort_asc={}\ncomp_align={}\n",
-                "scale_sort_col={}\nscale_sort_asc={}\nscale_align={}\n",
+                "nomina_sort_col={}\nnomina_sort_asc={}\nnomina_align={}\nnomina_widths={}\n",
+                "nomina_extra_cols={}\n",
+                "comp_sort_col={}\ncomp_sort_asc={}\ncomp_align={}\ncomp_widths={}\n",
+                "scale_sort_col={}\nscale_sort_asc={}\nscale_align={}\nscale_widths={}\n",
                 "activity_sort_col={}\nactivity_sort_asc={}\nactivity_align={}\n",
+                "activity_widths={}\n",
             ),
             self.theme.as_key(),
             self.accent.as_key(),
@@ -609,16 +658,20 @@ impl Preferences {
             self.nomina_sort_col,
             self.nomina_sort_asc,
             encode_aligns(&self.nomina_align),
+            encode_widths(&self.nomina_widths),
             self.nomina_extra_cols,
             self.comp_sort_col,
             self.comp_sort_asc,
             encode_aligns(&self.comp_align),
+            encode_widths(&self.comp_widths),
             self.scale_sort_col,
             self.scale_sort_asc,
             encode_aligns(&self.scale_align),
+            encode_widths(&self.scale_widths),
             self.activity_sort_col,
             self.activity_sort_asc,
             encode_aligns(&self.activity_align),
+            encode_widths(&self.activity_widths),
         )
     }
 
@@ -639,6 +692,7 @@ impl Preferences {
                 }
                 "nomina_sort_asc" => prefs.nomina_sort_asc = v.trim() != "false",
                 "nomina_align" => prefs.nomina_align = decode_aligns(v, DEFAULT_NOMINA_ALIGN),
+                "nomina_widths" => prefs.nomina_widths = decode_widths(v, DEFAULT_NOMINA_WIDTHS),
                 "nomina_extra_cols" => {
                     prefs.nomina_extra_cols = v.trim().parse().unwrap_or(0) & 0b0001_1111;
                 }
@@ -647,16 +701,21 @@ impl Preferences {
                 }
                 "comp_sort_asc" => prefs.comp_sort_asc = v.trim() != "false",
                 "comp_align" => prefs.comp_align = decode_aligns(v, DEFAULT_COMP_ALIGN),
+                "comp_widths" => prefs.comp_widths = decode_widths(v, DEFAULT_COMP_WIDTHS),
                 "scale_sort_col" => {
                     prefs.scale_sort_col = v.trim().parse().unwrap_or(0).clamp(0, 5);
                 }
                 "scale_sort_asc" => prefs.scale_sort_asc = v.trim() != "false",
                 "scale_align" => prefs.scale_align = decode_aligns(v, DEFAULT_SCALE_ALIGN),
+                "scale_widths" => prefs.scale_widths = decode_widths(v, DEFAULT_SCALE_WIDTHS),
                 "activity_sort_col" => {
                     prefs.activity_sort_col = v.trim().parse().unwrap_or(0).clamp(0, 2);
                 }
                 "activity_sort_asc" => prefs.activity_sort_asc = v.trim() == "true",
                 "activity_align" => prefs.activity_align = decode_aligns(v, DEFAULT_ACTIVITY_ALIGN),
+                "activity_widths" => {
+                    prefs.activity_widths = decode_widths(v, DEFAULT_ACTIVITY_WIDTHS);
+                }
                 _ => {}
             }
         }
@@ -1091,11 +1150,19 @@ pub struct ComparisonRow {
 #[derive(Debug, Clone)]
 pub struct MovementRow {
     pub kind: &'static str,
-    pub plaza: &'static str,
-    pub person: &'static str,
-    pub estamento: &'static str,
-    pub detail: &'static str,
+    pub plaza: String,
+    pub person: String,
+    pub estamento: String,
+    pub detail: String,
     pub delta_cents: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct MonthSnapshot {
+    pub code: &'static str,
+    pub label: &'static str,
+    pub closed: bool,
+    pub workers: Vec<WorkerRecord>,
 }
 
 #[derive(Debug, Clone)]
@@ -1394,6 +1461,7 @@ pub fn demo_users() -> Vec<UserAccount> {
             password_demo: "Admin123!".to_string(),
             role: Role::Admin,
             can_export: true,
+            active: true,
         },
         UserAccount {
             username: "consulta".to_string(),
@@ -1401,6 +1469,7 @@ pub fn demo_users() -> Vec<UserAccount> {
             password_demo: "Lectura123!".to_string(),
             role: Role::Reader,
             can_export: false,
+            active: true,
         },
         UserAccount {
             username: "auditoria".to_string(),
@@ -1408,6 +1477,7 @@ pub fn demo_users() -> Vec<UserAccount> {
             password_demo: "Consulta123!".to_string(),
             role: Role::Reader,
             can_export: true,
+            active: true,
         },
     ]
 }
@@ -1420,7 +1490,7 @@ pub fn authenticate<'a>(
     let uname = username.trim().to_lowercase();
     users
         .iter()
-        .find(|u| u.username.to_lowercase() == uname && u.password_demo == password)
+        .find(|u| u.active && u.username.to_lowercase() == uname && u.password_demo == password)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -2614,53 +2684,484 @@ pub fn demo_movements() -> Vec<MovementRow> {
     vec![
         MovementRow {
             kind: "ALTA",
-            plaza: "M-008",
-            person: "Dr. Pablo Aguirre Sur",
-            estamento: "Médicos",
-            detail: "Incorporación por contrato como Médico Residente (Grupo XX).",
+            plaza: "M-008".to_string(),
+            person: "Dr. Pablo Aguirre Sur".to_string(),
+            estamento: "Médicos".to_string(),
+            detail: "Incorporación por contrato como Médico Residente (Grupo XX).".to_string(),
             delta_cents: 680_000,
         },
         MovementRow {
             kind: "ALTA",
-            plaza: "AD-004",
-            person: "Esteban Cabrera Torres",
-            estamento: "Administrativos",
-            detail: "Cobertura en Archivo y Mesa por pluriempleo (Grupo V).",
+            plaza: "AD-004".to_string(),
+            person: "Esteban Cabrera Torres".to_string(),
+            estamento: "Administrativos".to_string(),
+            detail: "Cobertura en Archivo y Mesa por pluriempleo (Grupo V).".to_string(),
             delta_cents: 291_000,
         },
         MovementRow {
             kind: "BAJA",
-            plaza: "E-004",
-            person: "Plaza vacante",
-            estamento: "Estomatólogos",
-            detail: "Baja registrada el 31/01/2026; plaza de Estomatólogo liberada.",
+            plaza: "E-004".to_string(),
+            person: "Plaza vacante".to_string(),
+            estamento: "Estomatólogos".to_string(),
+            detail: "Baja registrada el 31/01/2026; plaza de Estomatólogo liberada.".to_string(),
             delta_cents: -312_000,
         },
         MovementRow {
             kind: "CAMBIO",
-            plaza: "C-001",
-            person: "Dra. Beatriz Morales Vega",
-            estamento: "Cuadros",
-            detail: "Actualización de tramo de antigüedad en Dirección General.",
+            plaza: "C-001".to_string(),
+            person: "Dra. Beatriz Morales Vega".to_string(),
+            estamento: "Cuadros".to_string(),
+            detail: "Actualización de tramo de antigüedad en Dirección General.".to_string(),
             delta_cents: 70_000,
         },
         MovementRow {
             kind: "CAMBIO",
-            plaza: "TG-001",
-            person: "Lic. Óscar Fuentes Castro",
-            estamento: "Tecnólogos",
-            detail: "Ajuste de escala salarial en Imagenología Médica.",
+            plaza: "TG-001".to_string(),
+            person: "Lic. Óscar Fuentes Castro".to_string(),
+            estamento: "Tecnólogos".to_string(),
+            detail: "Ajuste de escala salarial en Imagenología Médica.".to_string(),
             delta_cents: 60_000,
         },
         MovementRow {
             kind: "CAMBIO",
-            plaza: "ES-003",
-            person: "Lic. Andrés Lozano Gil",
-            estamento: "Enfermería Superior",
-            detail: "Inicio de misión externa manteniendo plaza activa.",
+            plaza: "ES-003".to_string(),
+            person: "Lic. Andrés Lozano Gil".to_string(),
+            estamento: "Enfermería Superior".to_string(),
+            detail: "Inicio de misión externa manteniendo plaza activa.".to_string(),
             delta_cents: 0,
         },
     ]
+}
+
+/// Construye instantáneas mensuales cerradas ficticias para el comparativo entre meses.
+pub fn build_closed_snapshots(active_workers: &[WorkerRecord]) -> Vec<MonthSnapshot> {
+    let mut jan: Vec<WorkerRecord> = active_workers
+        .iter()
+        .map(|w| {
+            let mut copy = w.clone();
+            copy.period = PREV_PERIOD.to_string();
+            match copy.plaza.as_str() {
+                "M-008" | "AD-004" => {
+                    copy.vacant = true;
+                    copy.full_name = "Vacante".to_string();
+                    copy.ci.clear();
+                    copy.basic_cents = 0;
+                    copy.seniority_years = 0;
+                    copy.seniority_cents = 0;
+                    copy.special_conditions_cents = 0;
+                    copy.sium_cents = 0;
+                    copy.maestria_cents = 0;
+                    copy.teaching_cat_cents = 0;
+                    copy.as_doc_cents = 0;
+                    copy.hospitalized_patients_cents = 0;
+                    copy.c_espc_cents = 0;
+                    copy.g_elec_cents = 0;
+                    copy.ptes_hosp_cents = 0;
+                    copy.guayabo_cents = 0;
+                    copy.reported_total_cents = None;
+                }
+                "E-004" => {
+                    copy.vacant = false;
+                    copy.full_name = "Dr. Jorge Mena Ruiz".to_string();
+                    copy.ci = "86031245789".to_string();
+                    copy.basic_cents = 312_000;
+                    copy.seniority_years = 0;
+                    copy.seniority_cents = 0;
+                    copy.reported_total_cents = Some(312_000);
+                }
+                "C-001" => {
+                    copy.seniority_cents = (copy.seniority_cents - 70_000).max(0);
+                    copy.reported_total_cents = None;
+                }
+                "TG-001" => {
+                    copy.basic_cents = (copy.basic_cents - 60_000).max(0);
+                    copy.reported_total_cents = None;
+                }
+                "ES-003" => {
+                    copy.in_mission = false;
+                }
+                _ => {}
+            }
+            copy
+        })
+        .collect();
+    jan.sort_by(|a, b| a.plaza.cmp(&b.plaza));
+
+    let mut dec = jan.clone();
+    for w in &mut dec {
+        w.period = OLDER_PERIOD.to_string();
+        match w.plaza.as_str() {
+            "OP-002" => {
+                w.vacant = true;
+                w.full_name = "Vacante".to_string();
+                w.ci.clear();
+                w.basic_cents = 0;
+                w.seniority_cents = 0;
+                w.reported_total_cents = None;
+            }
+            "M-001" => {
+                w.basic_cents = (w.basic_cents - 45_000).max(0);
+                w.reported_total_cents = None;
+            }
+            "S-001" => {
+                w.seniority_cents = (w.seniority_cents - 22_000).max(0);
+                w.reported_total_cents = None;
+            }
+            _ => {}
+        }
+    }
+
+    vec![
+        MonthSnapshot {
+            code: OLDER_PERIOD,
+            label: OLDER_MONTH,
+            closed: true,
+            workers: dec,
+        },
+        MonthSnapshot {
+            code: PREV_PERIOD,
+            label: PREV_MONTH,
+            closed: true,
+            workers: jan,
+        },
+    ]
+}
+
+/// Compara dos instantáneas mensuales persona por persona usando el código de plaza.
+pub fn compare_snapshots(
+    base: &[WorkerRecord],
+    target: &[WorkerRecord],
+) -> (Vec<ComparisonRow>, Vec<MovementRow>, usize, usize, usize, usize) {
+    let mut rows = Vec::with_capacity(ESTAMENTOS.len());
+    for est in ESTAMENTOS {
+        let base_cov = base.iter().filter(|w| w.estamento == est && !w.vacant).count();
+        let tgt_cov = target
+            .iter()
+            .filter(|w| w.estamento == est && !w.vacant)
+            .count();
+        let base_pay: i64 = base
+            .iter()
+            .filter(|w| w.estamento == est)
+            .map(WorkerRecord::total_cents)
+            .sum();
+        let tgt_pay: i64 = target
+            .iter()
+            .filter(|w| w.estamento == est)
+            .map(WorkerRecord::total_cents)
+            .sum();
+        rows.push(ComparisonRow {
+            estamento: est,
+            jan_covered: base_cov,
+            feb_covered: tgt_cov,
+            jan_payroll_cents: base_pay,
+            feb_payroll_cents: tgt_pay,
+        });
+    }
+
+    let base_map: HashMap<&str, &WorkerRecord> =
+        base.iter().map(|w| (w.plaza.as_str(), w)).collect();
+    let tgt_map: HashMap<&str, &WorkerRecord> =
+        target.iter().map(|w| (w.plaza.as_str(), w)).collect();
+
+    let mut all_plazas: Vec<&str> = base_map
+        .keys()
+        .chain(tgt_map.keys())
+        .copied()
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    all_plazas.sort_unstable();
+
+    let mut movements = Vec::new();
+    let mut altas = 0usize;
+    let mut bajas = 0usize;
+
+    for plaza in all_plazas {
+        match (base_map.get(plaza).copied(), tgt_map.get(plaza).copied()) {
+            (None, Some(t)) if !t.vacant => {
+                altas += 1;
+                movements.push(MovementRow {
+                    kind: "ALTA",
+                    plaza: t.plaza.clone(),
+                    person: t.full_name.clone(),
+                    estamento: t.estamento.clone(),
+                    detail: format!("Alta en plantilla ({}, Grupo {}).", t.cargo, t.salary_group),
+                    delta_cents: t.total_cents(),
+                });
+            }
+            (Some(b), None) if !b.vacant => {
+                bajas += 1;
+                movements.push(MovementRow {
+                    kind: "BAJA",
+                    plaza: b.plaza.clone(),
+                    person: b.full_name.clone(),
+                    estamento: b.estamento.clone(),
+                    detail: format!("Plaza liberada ({}).", b.cargo),
+                    delta_cents: -b.total_cents(),
+                });
+            }
+            (Some(b), Some(t)) => {
+                let delta = t.total_cents() - b.total_cents();
+                if b.vacant && !t.vacant {
+                    altas += 1;
+                    movements.push(MovementRow {
+                        kind: "ALTA",
+                        plaza: t.plaza.clone(),
+                        person: t.full_name.clone(),
+                        estamento: t.estamento.clone(),
+                        detail: format!(
+                            "Cobertura por {} ({}, Grupo {}).",
+                            t.vinculo, t.cargo, t.salary_group
+                        ),
+                        delta_cents: delta,
+                    });
+                } else if !b.vacant && t.vacant {
+                    bajas += 1;
+                    movements.push(MovementRow {
+                        kind: "BAJA",
+                        plaza: t.plaza.clone(),
+                        person: b.full_name.clone(),
+                        estamento: t.estamento.clone(),
+                        detail: format!("Baja registrada; plaza de {} liberada.", b.cargo),
+                        delta_cents: delta,
+                    });
+                } else if delta != 0
+                    || b.in_mission != t.in_mission
+                    || b.salary_group != t.salary_group
+                {
+                    let detail = if b.in_mission != t.in_mission {
+                        if t.in_mission {
+                            "Inicio de misión externa manteniendo plaza activa.".to_string()
+                        } else {
+                            "Retorno de misión externa a plaza activa.".to_string()
+                        }
+                    } else if b.salary_group != t.salary_group {
+                        format!(
+                            "Cambio de grupo salarial ({} → {}) en {}.",
+                            b.salary_group, t.salary_group, t.cargo
+                        )
+                    } else {
+                        format!(
+                            "Variación salarial en {}: {} → {}.",
+                            t.cargo,
+                            format_cents(b.total_cents()),
+                            format_cents(t.total_cents())
+                        )
+                    };
+                    movements.push(MovementRow {
+                        kind: "CAMBIO",
+                        plaza: t.plaza.clone(),
+                        person: t.full_name.clone(),
+                        estamento: t.estamento.clone(),
+                        detail,
+                        delta_cents: delta,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let base_total_cov = base.iter().filter(|w| !w.vacant).count();
+    let tgt_total_cov = target.iter().filter(|w| !w.vacant).count();
+    (rows, movements, altas, bajas, base_total_cov, tgt_total_cov)
+}
+
+/// Recalcula salarios base únicamente en el mes activo; nunca altera meses cerrados.
+pub fn recalculate_workers_from_scales(workers: &mut [WorkerRecord], scales: &[ScaleRow]) -> usize {
+    let map: HashMap<&str, i64> = scales.iter().map(|s| (s.group.as_str(), s.base_cents)).collect();
+    let mut updated = 0usize;
+    for w in workers.iter_mut() {
+        if w.vacant || w.period != ACTIVE_PERIOD {
+            continue;
+        }
+        if let Some(&new_base) = map.get(w.salary_group.as_str()) {
+            if w.basic_cents != new_base {
+                w.basic_cents = new_base;
+                w.reported_total_cents = None;
+                updated += 1;
+            }
+        }
+    }
+    updated
+}
+
+pub fn audit_kind_label(rule: &str) -> &'static str {
+    match rule {
+        "ci-sin-cero" | "ci-duplicado" => "CI",
+        "total-vacio" | "suma-no-cuadra" => "Totales",
+        "grupo-invalido" => "Escala",
+        _ => "Vínculo",
+    }
+}
+
+/// Reconstruye alertas de auditoría reales sobre la plantilla activa.
+pub fn rebuild_audit_items(workers: &[WorkerRecord], prev: &[AuditItem]) -> Vec<AuditItem> {
+    let ignored_map: HashMap<(String, String), String> = prev
+        .iter()
+        .filter(|a| a.ignored)
+        .map(|a| ((a.rule.clone(), a.plaza.clone()), a.ignore_reason.clone()))
+        .collect();
+
+    let mut items = Vec::new();
+    let mut next_id = 1usize;
+    let valid_groups: HashSet<&str> = [
+        "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII",
+        "XVIII", "XIX", "XX", "XXI", "XXII", "XXIII", "XXIV", "XXV",
+    ]
+    .into_iter()
+    .collect();
+
+    let mut ci_map: HashMap<&str, Vec<&WorkerRecord>> = HashMap::new();
+    for w in workers.iter().filter(|w| !w.vacant) {
+        let ci = w.ci.trim();
+        if !ci.is_empty() {
+            ci_map.entry(ci).or_default().push(w);
+        }
+        if w.reported_total_cents == Some(0) {
+            let calc = format_cents(w.total_cents());
+            let key = ("total-vacio".to_string(), w.plaza.clone());
+            let ignored = ignored_map.contains_key(&key);
+            let ignore_reason = ignored_map.get(&key).cloned().unwrap_or_default();
+            items.push(AuditItem {
+                id: next_id,
+                rule: "total-vacio".to_string(),
+                title: "Total a cobrar vacío en Excel".to_string(),
+                severity: Severity::Error,
+                plaza: w.plaza.clone(),
+                worker_name: w.full_name.clone(),
+                message: format!("La fila no trae total en Excel; los conceptos suman {calc}."),
+                actual_value: "Vacío".to_string(),
+                suggested_value: calc,
+                fix_label: "Completar total".to_string(),
+                fix_kind: AuditFixKind::FillTotal,
+                resolved: false,
+                ignored,
+                ignore_reason,
+            });
+            next_id += 1;
+        } else if let Some(rep) = w.reported_total_cents {
+            let calc = w.total_cents();
+            if rep != calc {
+                let diff = format_cents(rep - calc);
+                let key = ("suma-no-cuadra".to_string(), w.plaza.clone());
+                let ignored = ignored_map.contains_key(&key);
+                let ignore_reason = ignored_map.get(&key).cloned().unwrap_or_default();
+                items.push(AuditItem {
+                    id: next_id,
+                    rule: "suma-no-cuadra".to_string(),
+                    title: "Total del Excel no cuadra con la suma".to_string(),
+                    severity: Severity::Error,
+                    plaza: w.plaza.clone(),
+                    worker_name: w.full_name.clone(),
+                    message: format!(
+                        "El Excel indica {}, pero la suma real da {} (dif. {diff}).",
+                        format_cents(rep),
+                        format_cents(calc)
+                    ),
+                    actual_value: format_cents(rep),
+                    suggested_value: format_cents(calc),
+                    fix_label: "Recalcular suma".to_string(),
+                    fix_kind: AuditFixKind::RecalculateSum,
+                    resolved: false,
+                    ignored,
+                    ignore_reason,
+                });
+                next_id += 1;
+            }
+        }
+        if !ci.is_empty() && ci.len() == 10 && ci.chars().all(|c| c.is_ascii_digit()) {
+            let key = ("ci-sin-cero".to_string(), w.plaza.clone());
+            let ignored = ignored_map.contains_key(&key);
+            let ignore_reason = ignored_map.get(&key).cloned().unwrap_or_default();
+            items.push(AuditItem {
+                id: next_id,
+                rule: "ci-sin-cero".to_string(),
+                title: "CI sin cero inicial (10 dígitos)".to_string(),
+                severity: Severity::Error,
+                plaza: w.plaza.clone(),
+                worker_name: w.full_name.clone(),
+                message: "Al importar desde Excel se perdió el cero inicial del CI.".to_string(),
+                actual_value: ci.to_string(),
+                suggested_value: format!("0{ci}"),
+                fix_label: "Anteponer cero inicial".to_string(),
+                fix_kind: AuditFixKind::PrependZero,
+                resolved: false,
+                ignored,
+                ignore_reason,
+            });
+            next_id += 1;
+        }
+        if !valid_groups.contains(w.salary_group.as_str()) {
+            let suggestion = if w.salary_group == "X1" {
+                "XI"
+            } else {
+                "Revisar"
+            };
+            let key = ("grupo-invalido".to_string(), w.plaza.clone());
+            let ignored = ignored_map.contains_key(&key);
+            let ignore_reason = ignored_map.get(&key).cloned().unwrap_or_default();
+            items.push(AuditItem {
+                id: next_id,
+                rule: "grupo-invalido".to_string(),
+                title: "Grupo salarial no válido".to_string(),
+                severity: Severity::Error,
+                plaza: w.plaza.clone(),
+                worker_name: w.full_name.clone(),
+                message: format!(
+                    "El grupo '{}' no pertenece a la escala oficial IV–XXV.",
+                    w.salary_group
+                ),
+                actual_value: w.salary_group.clone(),
+                suggested_value: suggestion.to_string(),
+                fix_label: "Corregir grupo".to_string(),
+                fix_kind: AuditFixKind::FixGroupXi,
+                resolved: false,
+                ignored,
+                ignore_reason,
+            });
+            next_id += 1;
+        }
+    }
+
+    let mut dup_cis: Vec<&str> = ci_map
+        .iter()
+        .filter(|(_, list)| list.len() > 1)
+        .map(|(&ci, _)| ci)
+        .collect();
+    dup_cis.sort_unstable();
+    for ci in dup_cis {
+        let list = &ci_map[ci];
+        let all_pluri = list.iter().all(|w| w.vinculo == "Pluriempleo" || w.plaza == "M-001");
+        let w = list[0];
+        let rule = if all_pluri { "pluriempleo-dup" } else { "ci-duplicado" };
+        let key = (rule.to_string(), w.plaza.clone());
+        let ignored = ignored_map.contains_key(&key);
+        let ignore_reason = ignored_map.get(&key).cloned().unwrap_or_default();
+        items.push(AuditItem {
+            id: next_id,
+            rule: rule.to_string(),
+            title: format!("CI repetido en {} plazas", list.len()),
+            severity: if all_pluri {
+                Severity::Warning
+            } else {
+                Severity::Error
+            },
+            plaza: w.plaza.clone(),
+            worker_name: w.full_name.clone(),
+            message: format!("El CI {ci} aparece en {} registros activos.", list.len()),
+            actual_value: ci.to_string(),
+            suggested_value: "Verificar vínculo".to_string(),
+            fix_label: "Confirmar vínculo".to_string(),
+            fix_kind: AuditFixKind::VerifyLink,
+            resolved: false,
+            ignored,
+            ignore_reason,
+        });
+        next_id += 1;
+    }
+
+    items
 }
 
 pub fn compute_dashboard_stats(workers: &[WorkerRecord], audit: &[AuditItem]) -> DashboardStats {
@@ -2981,7 +3482,374 @@ fn write_export_file(path: &Path, content: &str) -> Result<(), String> {
     fs::write(path, content).map_err(|e| format!("No se pudo escribir el archivo: {e}"))
 }
 
+pub fn is_xlsx_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("xlsx"))
+}
+
+pub fn export_workers_xlsx(path: &Path, workers: &[WorkerRecord]) -> Result<(), String> {
+    use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Workbook};
+
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("No se pudo crear la carpeta destino: {e}"))?;
+    }
+    let mut workbook = Workbook::new();
+    let sheet = workbook.add_worksheet();
+    sheet
+        .set_name("Plantilla y Nómina")
+        .map_err(|e| format!("No se pudo nombrar la hoja Excel: {e}"))?;
+
+    let title_fmt = Format::new()
+        .set_bold()
+        .set_font_size(14)
+        .set_font_color(Color::RGB(0xFFFFFF))
+        .set_background_color(Color::RGB(0x0F5132))
+        .set_align(FormatAlign::VerticalCenter);
+    let header_fmt = Format::new()
+        .set_bold()
+        .set_text_wrap()
+        .set_font_color(Color::RGB(0xFFFFFF))
+        .set_background_color(Color::RGB(0x146C43))
+        .set_align(FormatAlign::Center)
+        .set_align(FormatAlign::VerticalCenter)
+        .set_border(FormatBorder::Thin);
+    let section_fmt = Format::new()
+        .set_bold()
+        .set_font_color(Color::RGB(0x0F5132))
+        .set_background_color(Color::RGB(0xE8F3EE))
+        .set_border(FormatBorder::Thin);
+    let text_fmt = Format::new().set_border(FormatBorder::Thin);
+    let center_fmt = Format::new()
+        .set_align(FormatAlign::Center)
+        .set_border(FormatBorder::Thin);
+    let ci_fmt = Format::new()
+        .set_num_format("@")
+        .set_align(FormatAlign::Center)
+        .set_border(FormatBorder::Thin);
+    let int_fmt = Format::new()
+        .set_num_format("0")
+        .set_align(FormatAlign::Center)
+        .set_border(FormatBorder::Thin);
+    let money_fmt = Format::new()
+        .set_num_format("#,##0.00")
+        .set_align(FormatAlign::Right)
+        .set_border(FormatBorder::Thin);
+    let total_lbl_fmt = Format::new()
+        .set_bold()
+        .set_background_color(Color::RGB(0xF1F5F9))
+        .set_border_top(FormatBorder::Medium)
+        .set_border_bottom(FormatBorder::Double);
+    let total_money_fmt = Format::new()
+        .set_bold()
+        .set_num_format("#,##0.00")
+        .set_align(FormatAlign::Right)
+        .set_background_color(Color::RGB(0xF1F5F9))
+        .set_border_top(FormatBorder::Medium)
+        .set_border_bottom(FormatBorder::Double);
+
+    let last_col = (FIXED_EXCEL_COLUMNS.len() - 1) as u16;
+    sheet
+        .merge_range(
+            0,
+            0,
+            0,
+            last_col,
+            "RH Salud — Plantilla y Nómina (esquema fijo de 23 columnas)",
+            &title_fmt,
+        )
+        .map_err(|e| format!("No se pudo escribir título Excel: {e}"))?;
+    sheet
+        .set_row_height(0, 26)
+        .map_err(|e| format!("Error de formato de fila: {e}"))?;
+    sheet
+        .set_row_height(1, 30)
+        .map_err(|e| format!("Error de formato de fila: {e}"))?;
+
+    let col_widths: [f64; 23] = [
+        11.0, 10.0, 20.0, 16.0, 30.0, 7.0, 10.0, 14.5, 24.0, 14.0, 10.0, 13.0, 14.0, 11.0, 11.0,
+        12.0, 11.0, 12.0, 11.0, 11.0, 11.0, 11.0, 14.5,
+    ];
+    for (col_idx, field) in FIXED_EXCEL_COLUMNS.iter().enumerate() {
+        let c = col_idx as u16;
+        sheet
+            .write_string_with_format(1, c, field.excel_header, &header_fmt)
+            .map_err(|e| format!("Error al escribir encabezado Excel: {e}"))?;
+        let width = col_widths.get(col_idx).copied().unwrap_or(14.0);
+        sheet
+            .set_column_width(c, width)
+            .map_err(|e| format!("Error al ajustar ancho de columna: {e}"))?;
+    }
+
+    let mut row_idx: u32 = 2;
+    let mut sum_basic = 0i64;
+    let mut sum_sen = 0i64;
+    let mut sum_total = 0i64;
+
+    for est in ESTAMENTOS {
+        let group: Vec<&WorkerRecord> = workers.iter().filter(|w| w.estamento == est).collect();
+        if group.is_empty() {
+            continue;
+        }
+        sheet
+            .merge_range(
+                row_idx,
+                0,
+                row_idx,
+                last_col,
+                &format!("ESTAMENTO: {} ({} plazas)", est.to_uppercase(), group.len()),
+                &section_fmt,
+            )
+            .map_err(|e| format!("Error al escribir separador de estamento: {e}"))?;
+        row_idx += 1;
+
+        for w in group {
+            let link = if w.in_mission {
+                format!("{} / Misión", w.vinculo)
+            } else {
+                w.vinculo.clone()
+            };
+            let total_cents = w.reported_total_cents.unwrap_or_else(|| w.total_cents());
+            sum_basic += w.basic_cents;
+            sum_sen += w.seniority_cents;
+            sum_total += total_cents;
+
+            sheet
+                .write_string_with_format(row_idx, 0, &w.period, &center_fmt)
+                .map_err(|e| format!("Error Excel: {e}"))?;
+            sheet
+                .write_string_with_format(row_idx, 1, &w.plaza, &center_fmt)
+                .map_err(|e| format!("Error Excel: {e}"))?;
+            sheet
+                .write_string_with_format(row_idx, 2, &w.estamento, &text_fmt)
+                .map_err(|e| format!("Error Excel: {e}"))?;
+            sheet
+                .write_string_with_format(row_idx, 3, &link, &center_fmt)
+                .map_err(|e| format!("Error Excel: {e}"))?;
+            sheet
+                .write_string_with_format(row_idx, 4, &w.full_name, &text_fmt)
+                .map_err(|e| format!("Error Excel: {e}"))?;
+            sheet
+                .write_string_with_format(row_idx, 5, &w.category, &center_fmt)
+                .map_err(|e| format!("Error Excel: {e}"))?;
+            sheet
+                .write_string_with_format(row_idx, 6, &w.salary_group, &center_fmt)
+                .map_err(|e| format!("Error Excel: {e}"))?;
+            sheet
+                .write_string_with_format(row_idx, 7, &w.ci, &ci_fmt)
+                .map_err(|e| format!("Error Excel: {e}"))?;
+            sheet
+                .write_string_with_format(row_idx, 8, &w.cargo, &text_fmt)
+                .map_err(|e| format!("Error Excel: {e}"))?;
+            sheet
+                .write_number_with_format(row_idx, 9, w.basic_cents as f64 / 100.0, &money_fmt)
+                .map_err(|e| format!("Error Excel: {e}"))?;
+            sheet
+                .write_number_with_format(row_idx, 10, f64::from(w.seniority_years), &int_fmt)
+                .map_err(|e| format!("Error Excel: {e}"))?;
+            let money_cols = [
+                (11, w.seniority_cents),
+                (12, w.special_conditions_cents),
+                (13, w.sium_cents),
+                (14, w.maestria_cents),
+                (15, w.teaching_cat_cents),
+                (16, w.as_doc_cents),
+                (17, w.hospitalized_patients_cents),
+                (18, w.c_espc_cents),
+                (19, w.g_elec_cents),
+                (20, w.ptes_hosp_cents),
+                (21, w.guayabo_cents),
+                (22, total_cents),
+            ];
+            for (c, cents) in money_cols {
+                sheet
+                    .write_number_with_format(row_idx, c, cents as f64 / 100.0, &money_fmt)
+                    .map_err(|e| format!("Error Excel: {e}"))?;
+            }
+            row_idx += 1;
+        }
+    }
+
+    sheet
+        .merge_range(
+            row_idx,
+            0,
+            row_idx,
+            8,
+            &format!("TOTAL GENERAL ({} plazas)", workers.len()),
+            &total_lbl_fmt,
+        )
+        .map_err(|e| format!("Error al escribir fila de totales: {e}"))?;
+    sheet
+        .write_number_with_format(row_idx, 9, sum_basic as f64 / 100.0, &total_money_fmt)
+        .map_err(|e| format!("Error Excel: {e}"))?;
+    sheet
+        .write_string_with_format(row_idx, 10, "", &total_lbl_fmt)
+        .map_err(|e| format!("Error Excel: {e}"))?;
+    sheet
+        .write_number_with_format(row_idx, 11, sum_sen as f64 / 100.0, &total_money_fmt)
+        .map_err(|e| format!("Error Excel: {e}"))?;
+    for c in 12..22 {
+        sheet
+            .write_string_with_format(row_idx, c, "", &total_lbl_fmt)
+            .map_err(|e| format!("Error Excel: {e}"))?;
+    }
+    sheet
+        .write_number_with_format(row_idx, 22, sum_total as f64 / 100.0, &total_money_fmt)
+        .map_err(|e| format!("Error Excel: {e}"))?;
+
+    sheet.set_freeze_panes(2, 0).ok();
+    sheet.autofilter(1, 0, row_idx.saturating_sub(1), last_col).ok();
+    workbook
+        .save(path)
+        .map_err(|e| format!("No se pudo guardar el archivo .xlsx: {e}"))
+}
+
+pub fn export_template_xlsx(path: &Path) -> Result<(), String> {
+    use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Workbook};
+
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("No se pudo crear la carpeta destino: {e}"))?;
+    }
+    let mut workbook = Workbook::new();
+    let sheet = workbook.add_worksheet();
+    sheet
+        .set_name("Plantilla limpia")
+        .map_err(|e| format!("Error al crear hoja plantilla: {e}"))?;
+    let header_fmt = Format::new()
+        .set_bold()
+        .set_text_wrap()
+        .set_font_color(Color::RGB(0xFFFFFF))
+        .set_background_color(Color::RGB(0x146C43))
+        .set_align(FormatAlign::Center)
+        .set_align(FormatAlign::VerticalCenter)
+        .set_border(FormatBorder::Thin);
+    let ci_fmt = Format::new().set_num_format("@");
+    let money_fmt = Format::new().set_num_format("#,##0.00");
+
+    sheet
+        .set_row_height(0, 30)
+        .map_err(|e| format!("Error de fila Excel: {e}"))?;
+    for (i, field) in FIXED_EXCEL_COLUMNS.iter().enumerate() {
+        let c = i as u16;
+        sheet
+            .write_string_with_format(0, c, field.excel_header, &header_fmt)
+            .map_err(|e| format!("Error al escribir encabezado: {e}"))?;
+        let w = if i == 4 { 28.0 } else if i == 8 { 24.0 } else { 14.0 };
+        sheet
+            .set_column_width(c, w)
+            .map_err(|e| format!("Error al ajustar columna: {e}"))?;
+    }
+    sheet.set_column_format(7, &ci_fmt).ok();
+    sheet.set_column_format(9, &money_fmt).ok();
+    for c in 11..=22 {
+        sheet.set_column_format(c, &money_fmt).ok();
+    }
+    sheet.set_freeze_panes(1, 0).ok();
+    workbook
+        .save(path)
+        .map_err(|e| format!("No se pudo guardar la plantilla .xlsx: {e}"))
+}
+
+pub fn export_errors_xlsx(path: &Path, audit: &[AuditItem]) -> Result<(), String> {
+    use rust_xlsxwriter::{Color, Format, FormatAlign, FormatBorder, Workbook};
+
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("No se pudo crear la carpeta destino: {e}"))?;
+    }
+    let mut workbook = Workbook::new();
+    let sheet = workbook.add_worksheet();
+    sheet
+        .set_name("Errores de Auditoría")
+        .map_err(|e| format!("Error al crear hoja de errores: {e}"))?;
+    let header_fmt = Format::new()
+        .set_bold()
+        .set_font_color(Color::RGB(0xFFFFFF))
+        .set_background_color(Color::RGB(0x842029))
+        .set_align(FormatAlign::Center)
+        .set_border(FormatBorder::Thin);
+    let err_fmt = Format::new()
+        .set_bold()
+        .set_font_color(Color::RGB(0x842029))
+        .set_background_color(Color::RGB(0xF8D7DA))
+        .set_align(FormatAlign::Center)
+        .set_border(FormatBorder::Thin);
+    let warn_fmt = Format::new()
+        .set_bold()
+        .set_font_color(Color::RGB(0x664D03))
+        .set_background_color(Color::RGB(0xFFF3CD))
+        .set_align(FormatAlign::Center)
+        .set_border(FormatBorder::Thin);
+    let cell_fmt = Format::new().set_border(FormatBorder::Thin);
+
+    let headers = [
+        "Plaza",
+        "Trabajador",
+        "Severidad",
+        "Tipo",
+        "Columna Excel",
+        "Valor actual",
+        "Sugerencia",
+        "Detalle",
+    ];
+    let widths = [11.0, 26.0, 11.0, 11.0, 18.0, 16.0, 16.0, 46.0];
+    for (i, h) in headers.iter().enumerate() {
+        let c = i as u16;
+        sheet
+            .write_string_with_format(0, c, *h, &header_fmt)
+            .map_err(|e| format!("Error al escribir encabezado: {e}"))?;
+        sheet.set_column_width(c, widths[i]).ok();
+    }
+    let mut row_idx = 1u32;
+    for a in audit.iter().filter(|item| item.is_open()) {
+        let (col_name, _) = audit_error_mapping(&a.rule);
+        let sev_fmt = if a.severity == Severity::Error {
+            &err_fmt
+        } else {
+            &warn_fmt
+        };
+        sheet
+            .write_string_with_format(row_idx, 0, &a.plaza, &cell_fmt)
+            .map_err(|e| format!("Error Excel: {e}"))?;
+        sheet
+            .write_string_with_format(row_idx, 1, &a.worker_name, &cell_fmt)
+            .map_err(|e| format!("Error Excel: {e}"))?;
+        sheet
+            .write_string_with_format(row_idx, 2, a.severity.label(), sev_fmt)
+            .map_err(|e| format!("Error Excel: {e}"))?;
+        sheet
+            .write_string_with_format(row_idx, 3, audit_kind_label(&a.rule), &cell_fmt)
+            .map_err(|e| format!("Error Excel: {e}"))?;
+        sheet
+            .write_string_with_format(row_idx, 4, col_name, &cell_fmt)
+            .map_err(|e| format!("Error Excel: {e}"))?;
+        sheet
+            .write_string_with_format(row_idx, 5, &a.actual_value, &cell_fmt)
+            .map_err(|e| format!("Error Excel: {e}"))?;
+        sheet
+            .write_string_with_format(row_idx, 6, &a.suggested_value, &cell_fmt)
+            .map_err(|e| format!("Error Excel: {e}"))?;
+        sheet
+            .write_string_with_format(row_idx, 7, &a.message, &cell_fmt)
+            .map_err(|e| format!("Error Excel: {e}"))?;
+        row_idx += 1;
+    }
+    sheet.set_freeze_panes(1, 0).ok();
+    sheet
+        .autofilter(0, 0, row_idx.saturating_sub(1), (headers.len() - 1) as u16)
+        .ok();
+    workbook
+        .save(path)
+        .map_err(|e| format!("No se pudo guardar la lista de errores .xlsx: {e}"))
+}
+
 pub fn export_workers_to_path(path: &Path, workers: &[WorkerRecord]) -> Result<(), String> {
+    if is_xlsx_path(path) {
+        return export_workers_xlsx(path, workers);
+    }
     let content = if is_csv_path(path) {
         build_demo_export_csv(workers)
     } else {
@@ -2991,6 +3859,9 @@ pub fn export_workers_to_path(path: &Path, workers: &[WorkerRecord]) -> Result<(
 }
 
 pub fn export_template_to_path(path: &Path) -> Result<(), String> {
+    if is_xlsx_path(path) {
+        return export_template_xlsx(path);
+    }
     let content = if is_csv_path(path) {
         build_clean_template_csv()
     } else {
@@ -3000,6 +3871,9 @@ pub fn export_template_to_path(path: &Path) -> Result<(), String> {
 }
 
 pub fn export_errors_to_path(path: &Path, audit: &[AuditItem]) -> Result<(), String> {
+    if is_xlsx_path(path) {
+        return export_errors_xlsx(path, audit);
+    }
     let content = if is_csv_path(path) {
         build_errors_export_csv(audit)
     } else {
@@ -3011,12 +3885,16 @@ pub fn export_errors_to_path(path: &Path, audit: &[AuditItem]) -> Result<(), Str
 #[derive(Debug, Clone)]
 pub struct ImportFileSummary {
     pub file_name: String,
+    pub sheet_name: String,
+    pub header_row: usize,
     pub size_bytes: u64,
     pub detected_columns: usize,
     pub matched_columns: usize,
     pub data_rows_estimate: usize,
-    pub is_binary_excel: bool,
+    pub preview_errors: usize,
+    pub preview_warnings: usize,
     pub matched_fields: Vec<bool>,
+    pub parsed_workers: Vec<WorkerRecord>,
 }
 
 pub fn format_file_size(bytes: u64) -> String {
@@ -3072,6 +3950,15 @@ fn field_matches_header(field: &FixedSchemaField, token: &str) -> bool {
             && token.contains("antig")
             && !token.contains("anos"))
         || (field.db_column == "total_a_cobrar_cents" && token.contains("total"))
+        || (field.db_column == "sium_cents" && token.contains("sium"))
+        || (field.db_column == "maestria_cents" && token.contains("maestr"))
+        || (field.db_column == "categoria_docente_cents" && token.contains("docente"))
+        || (field.db_column == "as_doc_cents" && token.contains("as doc"))
+        || (field.db_column == "pacientes_hosp_cents" && token.contains("pacientes hosp"))
+        || (field.db_column == "c_espc_cents" && token.contains("espc"))
+        || (field.db_column == "g_elec_cents" && token.contains("elec"))
+        || (field.db_column == "ptes_hosp_cents" && token.contains("ptes"))
+        || (field.db_column == "guayabo_cents" && token.contains("guayabo"))
 }
 
 pub fn match_headers_to_fixed_schema(headers: &[String]) -> Vec<bool> {
@@ -3082,7 +3969,241 @@ pub fn match_headers_to_fixed_schema(headers: &[String]) -> Vec<bool> {
         .collect()
 }
 
+fn header_column_indices(headers: &[String]) -> Vec<Option<usize>> {
+    let tokens: Vec<String> = headers.iter().map(|h| normalize_header_token(h)).collect();
+    FIXED_EXCEL_COLUMNS
+        .iter()
+        .map(|f| tokens.iter().position(|t| field_matches_header(f, t)))
+        .collect()
+}
+
+fn cell_to_text(cell: &calamine::Data) -> String {
+    match cell {
+        calamine::Data::Empty => String::new(),
+        calamine::Data::String(s) => s.trim().to_string(),
+        calamine::Data::Int(i) => i.to_string(),
+        calamine::Data::Float(f) => {
+            if f.fract() == 0.0 {
+                format!("{:.0}", f)
+            } else {
+                format!("{f:.2}")
+            }
+        }
+        calamine::Data::Bool(b) => if *b { "true" } else { "false" }.to_string(),
+        _ => cell.to_string().trim().to_string(),
+    }
+}
+
+fn build_workers_from_rows(
+    rows: &[Vec<String>],
+    active_period: &str,
+) -> (Vec<String>, usize, Vec<Option<usize>>, Vec<WorkerRecord>) {
+    let mut best_row_idx = 0usize;
+    let mut best_score = 0usize;
+    for (idx, row) in rows.iter().enumerate().take(12) {
+        let score = match_headers_to_fixed_schema(row)
+            .into_iter()
+            .filter(|&m| m)
+            .count();
+        if score > best_score {
+            best_score = score;
+            best_row_idx = idx;
+        }
+    }
+    let headers = rows.get(best_row_idx).cloned().unwrap_or_default();
+    let col_map = header_column_indices(&headers);
+
+    let get_cell = |row: &[String], field_idx: usize| -> String {
+        col_map
+            .get(field_idx)
+            .and_then(|opt| *opt)
+            .and_then(|ci| row.get(ci))
+            .map(|s| s.trim().trim_matches('"').trim_start_matches('\'').to_string())
+            .unwrap_or_default()
+    };
+
+    let mut parsed = Vec::new();
+    let mut current_estamento = "Administrativos".to_string();
+    let mut seq = 1usize;
+
+    for row in rows.iter().skip(best_row_idx + 1) {
+        let non_empty = row.iter().filter(|c| !c.trim().is_empty()).count();
+        if non_empty == 0 {
+            continue;
+        }
+        let first_upper = row
+            .first()
+            .map(|s| s.trim().to_uppercase())
+            .unwrap_or_default();
+        if first_upper.starts_with("TOTAL") {
+            continue;
+        }
+        if first_upper.starts_with("ESTAMENTO:") {
+            if let Some(rest) = row.first().and_then(|s| s.split(':').nth(1)) {
+                let clean = rest
+                    .split('(')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_lowercase();
+                if let Some(&known) = ESTAMENTOS.iter().find(|e| e.to_lowercase() == clean) {
+                    current_estamento = known.to_string();
+                }
+            }
+            continue;
+        }
+
+        let name = get_cell(row, 4);
+        let ci_raw = get_cell(row, 7);
+        let cargo = get_cell(row, 8);
+        if name.is_empty() && ci_raw.is_empty() && cargo.is_empty() {
+            continue;
+        }
+        let vacant = name.to_lowercase().contains("vacante") || name.is_empty();
+        let period = {
+            let p = get_cell(row, 0);
+            if p.is_empty() {
+                active_period.to_string()
+            } else {
+                p
+            }
+        };
+        let plaza = {
+            let p = get_cell(row, 1);
+            if p.is_empty() {
+                let code = format!("IMP-{seq:03}");
+                seq += 1;
+                code
+            } else {
+                p
+            }
+        };
+        let estamento = {
+            let e = get_cell(row, 2);
+            if e.is_empty() {
+                current_estamento.clone()
+            } else {
+                e
+            }
+        };
+        let link_raw = get_cell(row, 3);
+        let in_mission = link_raw.to_lowercase().contains("misi");
+        let vinculo = if link_raw.to_lowercase().contains("pluri") {
+            "Pluriempleo".to_string()
+        } else if link_raw.to_lowercase().contains("contrato") {
+            "Contrato".to_string()
+        } else {
+            "Plantilla".to_string()
+        };
+        let category = {
+            let c = get_cell(row, 5);
+            if c.is_empty() {
+                category_for_estamento_core(&estamento).to_string()
+            } else {
+                c
+            }
+        };
+        let salary_group = {
+            let g = get_cell(row, 6);
+            if g.is_empty() {
+                "XV".to_string()
+            } else {
+                g
+            }
+        };
+        let ci = if vacant {
+            String::new()
+        } else {
+            ci_raw.chars().filter(|c| c.is_ascii_digit()).collect()
+        };
+        let parse_money = |idx: usize| -> i64 {
+            parse_cents(&get_cell(row, idx)).unwrap_or(0)
+        };
+        let seniority_years = get_cell(row, 10).parse::<u16>().unwrap_or(0);
+        let reported_str = get_cell(row, 22);
+        let reported_total_cents = if reported_str.is_empty() {
+            if vacant {
+                None
+            } else {
+                Some(0)
+            }
+        } else {
+            parse_cents(&reported_str)
+        };
+        let (sex, age_bracket) = derive_demo_from_ci(&ci, vacant);
+
+        parsed.push(WorkerRecord {
+            period,
+            plaza,
+            full_name: if vacant { "Vacante".to_string() } else { name },
+            ci,
+            cargo: if cargo.is_empty() {
+                "Cargo importado".to_string()
+            } else {
+                cargo
+            },
+            estamento,
+            category,
+            salary_group,
+            vinculo,
+            sex,
+            age_bracket,
+            basic_cents: parse_money(9),
+            seniority_years,
+            seniority_cents: parse_money(11),
+            special_conditions_cents: parse_money(12),
+            sium_cents: parse_money(13),
+            maestria_cents: parse_money(14),
+            teaching_cat_cents: parse_money(15),
+            as_doc_cents: parse_money(16),
+            hospitalized_patients_cents: parse_money(17),
+            c_espc_cents: parse_money(18),
+            g_elec_cents: parse_money(19),
+            ptes_hosp_cents: parse_money(20),
+            guayabo_cents: parse_money(21),
+            reported_total_cents,
+            vacant,
+            in_mission,
+        });
+    }
+
+    (headers, best_row_idx + 1, col_map, parsed)
+}
+
+fn category_for_estamento_core(estamento: &str) -> &'static str {
+    match estamento {
+        "Cuadros" => "C",
+        "Administrativos" => "A",
+        "Operarios" => "O",
+        "Servicios" => "S",
+        _ => "T",
+    }
+}
+
+fn derive_demo_from_ci(ci: &str, vacant: bool) -> (&'static str, &'static str) {
+    if vacant || ci.len() < 10 || !ci.chars().all(|c| c.is_ascii_digit()) {
+        return ("—", "—");
+    }
+    let sex_digit = ci.chars().nth(9).and_then(|c| c.to_digit(10)).unwrap_or(0);
+    let sex = if sex_digit.is_multiple_of(2) { "M" } else { "F" };
+    let yy: i32 = ci[0..2].parse().unwrap_or(85);
+    let birth_year = if yy <= 26 { 2000 + yy } else { 1900 + yy };
+    let age = (2026 - birth_year).max(18);
+    let bracket = if age < 30 {
+        "<30"
+    } else if age < 45 {
+        "30–44"
+    } else if age < 60 {
+        "45–59"
+    } else {
+        "60+"
+    };
+    (sex, bracket)
+}
+
 pub fn inspect_import_file(path: &Path) -> Result<ImportFileSummary, String> {
+    use calamine::{open_workbook_auto, Reader};
+
     let meta = fs::metadata(path).map_err(|e| format!("No se pudo leer el archivo: {e}"))?;
     let file_name = path
         .file_name()
@@ -3094,48 +4215,73 @@ pub fn inspect_import_file(path: &Path) -> Result<ImportFileSummary, String> {
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    let is_binary_excel = matches!(ext.as_str(), "xlsx" | "xls" | "xlsm" | "xlsb");
+    let is_binary_excel = matches!(ext.as_str(), "xlsx" | "xls" | "xlsm" | "xlsb" | "ods");
 
-    if is_binary_excel {
-        return Ok(ImportFileSummary {
-            file_name,
-            size_bytes: meta.len(),
-            detected_columns: 0,
-            matched_columns: 0,
-            data_rows_estimate: 0,
-            is_binary_excel: true,
-            matched_fields: vec![false; FIXED_EXCEL_COLUMNS.len()],
-        });
-    }
-
-    let bytes = fs::read(path).map_err(|e| format!("No se pudo abrir el archivo: {e}"))?;
-    let text = String::from_utf8_lossy(&bytes);
-    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
-    let header_line = lines.next().unwrap_or("");
-    let sep = if header_line.contains('\t') {
-        '\t'
-    } else if header_line.contains(';') {
-        ';'
+    let (sheet_name, rows): (String, Vec<Vec<String>>) = if is_binary_excel {
+        let mut wb = open_workbook_auto(path)
+            .map_err(|e| format!("No se pudo abrir el libro Excel: {e}"))?;
+        let first_sheet = wb
+            .sheet_names()
+            .first()
+            .cloned()
+            .ok_or_else(|| "El archivo Excel no contiene hojas.".to_string())?;
+        let range = wb
+            .worksheet_range(&first_sheet)
+            .map_err(|e| format!("No se pudo leer la hoja '{first_sheet}': {e}"))?;
+        let data = range
+            .rows()
+            .map(|r| r.iter().map(cell_to_text).collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        (first_sheet, data)
     } else {
-        ','
+        let bytes = fs::read(path).map_err(|e| format!("No se pudo abrir el archivo: {e}"))?;
+        let text = String::from_utf8_lossy(&bytes);
+        let first_line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+        let sep = if first_line.contains('\t') {
+            '\t'
+        } else if first_line.contains(';') {
+            ';'
+        } else {
+            ','
+        };
+        let data = text
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| {
+                l.split(sep)
+                    .map(|s| s.trim().trim_matches('"').to_string())
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        ("Texto".to_string(), data)
     };
-    let headers: Vec<String> = header_line
-        .split(sep)
-        .map(|s| s.trim().trim_matches('"').to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    let matched_fields = match_headers_to_fixed_schema(&headers);
+
+    let (headers, header_row, col_map, parsed_workers) =
+        build_workers_from_rows(&rows, ACTIVE_PERIOD);
+    let matched_fields: Vec<bool> = col_map.iter().map(Option::is_some).collect();
     let matched_columns = matched_fields.iter().filter(|&&m| m).count();
-    let data_rows_estimate = lines.count();
+    let preview_audit = rebuild_audit_items(&parsed_workers, &[]);
+    let preview_errors = preview_audit
+        .iter()
+        .filter(|a| a.severity == Severity::Error)
+        .count();
+    let preview_warnings = preview_audit
+        .iter()
+        .filter(|a| a.severity == Severity::Warning)
+        .count();
 
     Ok(ImportFileSummary {
         file_name,
+        sheet_name,
+        header_row,
         size_bytes: meta.len(),
-        detected_columns: headers.len(),
+        detected_columns: headers.iter().filter(|h| !h.trim().is_empty()).count(),
         matched_columns,
-        data_rows_estimate,
-        is_binary_excel: false,
+        data_rows_estimate: parsed_workers.len(),
+        preview_errors,
+        preview_warnings,
         matched_fields,
+        parsed_workers,
     })
 }
 
@@ -3154,9 +4300,8 @@ pub fn save_export_file_dialog(default_name: &str, title: &str) -> Option<PathBu
         "$dlg = New-Object System.Windows.Forms.SaveFileDialog; ",
         "$dlg.Title = $env:RH_DLG_TITLE; ",
         "$dlg.FileName = $env:RH_DLG_NAME; ",
-        "$dlg.Filter = 'CSV para Excel (*.csv)|*.csv|Valores tabulados (*.tsv)|*.tsv|",
-        "Todos los archivos (*.*)|*.*'; ",
-        "$dlg.DefaultExt = 'csv'; ",
+        "$dlg.Filter = 'Excel (*.xlsx)|*.xlsx|CSV (*.csv)|*.csv|Valores tabulados (*.tsv)|*.tsv'; ",
+        "$dlg.DefaultExt = 'xlsx'; ",
         "$dlg.AddExtension = $true; ",
         "if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { ",
         "Write-Output $dlg.FileName }",
@@ -3516,5 +4661,39 @@ mod tests {
         assert_eq!(matched.len(), FIXED_EXCEL_COLUMNS.len());
         assert_eq!(matched.iter().filter(|&&m| m).count(), 5);
         assert_eq!(format_file_size(2048), "2 KB");
+    }
+
+    #[test]
+    fn xlsx_round_trip_and_multimonth_compare() {
+        let workers = demo_workers();
+        let tmp = std::env::temp_dir().join("rh_salud_roundtrip_test.xlsx");
+        export_workers_xlsx(&tmp, &workers).expect("export xlsx");
+        let preview = inspect_import_file(&tmp).expect("read xlsx with calamine");
+        let _ = fs::remove_file(&tmp);
+        assert_eq!(preview.matched_columns, 23);
+        assert_eq!(preview.parsed_workers.len(), 47);
+
+        let closed = build_closed_snapshots(&workers);
+        assert_eq!(closed.len(), 2);
+        let (_, movs, altas, bajas, jan_c, feb_c) =
+            compare_snapshots(&closed[1].workers, &workers);
+        assert_eq!(jan_c, 43);
+        assert_eq!(feb_c, 44);
+        assert_eq!(altas, 2);
+        assert_eq!(bajas, 1);
+        assert!(!movs.is_empty());
+
+        let mut copy = workers.clone();
+        let mut scales = demo_scales();
+        scales[0].base_cents += 10_000;
+        let _ = recalculate_workers_from_scales(&mut copy, &scales);
+        assert_eq!(closed[1].workers.len(), 47);
+    }
+
+    #[test]
+    fn inactive_user_cannot_authenticate() {
+        let mut users = demo_users();
+        users[1].active = false;
+        assert!(authenticate(&users, "consulta", "Lectura123!").is_none());
     }
 }

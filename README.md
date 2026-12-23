@@ -52,7 +52,10 @@ y popups siguiendo el acento, y transparencias acrílicas con opción de
 reducirlas.
 
 La interfaz usa [Slint](https://slint.dev) bajo su licencia royalty-free para
-escritorio, con atribución AboutSlint en la app.
+escritorio, con atribución AboutSlint en la app, y
+[SlintPlot](https://slintplot.dev) para los gráficos interactivos del dashboard.
+La importación y exportación real de Excel (`.xlsx`) utilizan `calamine` y
+`rust_xlsxwriter`.
 
 ## Documentación
 
@@ -66,3 +69,14 @@ escritorio, con atribución AboutSlint en la app.
 ## Licencia
 
 [MIT](LICENSE.md) © 2026 William Jiménez Puentes.
+
+### Excepción de dependencia de gráficos (SlintPlot)
+
+El código propio de RH Salud se distribuye bajo licencia **MIT**. La librería
+[SlintPlot](https://github.com/trondegil/slintplot) se ofrece bajo licencia
+triple (`GPL-3.0-only OR PolyForm-Noncommercial-1.0.0 OR
+LicenseRef-SlintPlot-Commercial`). RH Salud la utiliza expresamente bajo la
+opción **PolyForm Noncommercial 1.0.0** para uso **no comercial**. Cualquier
+redistribución comercial cerrada requiere adquirir una licencia comercial de
+SlintPlot o sustituir dicha dependencia.
+

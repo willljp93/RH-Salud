@@ -19,3 +19,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Third-Party Notice — SlintPlot
+
+RH Salud uses SlintPlot (https://github.com/trondegil/slintplot), which is
+dual/tri-licensed under GPL-3.0-only OR PolyForm-Noncommercial-1.0.0 OR
+LicenseRef-SlintPlot-Commercial. This project uses SlintPlot under the
+PolyForm Noncommercial License 1.0.0 for non-commercial purposes only.
+Commercial closed-source redistribution requires a commercial SlintPlot
+license or replacing the dependency.
+

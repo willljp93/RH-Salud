@@ -12,7 +12,8 @@ use slint::{Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, Vec
 use crate::core::{
     AccentPreset, ActivityEntry, AuditItem, ColAlign, DensityMode, NavPage, PlantillaFilter,
     Preferences, Role, ScaleRow, Severity, SortColumn, TextScale, ThemeMode, UserAccount,
-    WorkerRecord, ACTIVE_MONTH, CATEGORIES, ESTAMENTOS, FIXED_EXCEL_COLUMNS, PREV_MONTH,
+    WorkerRecord, ACTIVE_MONTH, ACTIVE_PERIOD, CATEGORIES, ESTAMENTOS, FIXED_EXCEL_COLUMNS,
+    OLDER_MONTH, OLDER_PERIOD, PREV_MONTH, PREV_PERIOD,
 };
 
 slint::include_modules!();
@@ -22,14 +23,23 @@ struct AppState {
     current_user: Option<usize>,
     active_page: NavPage,
     workers: Vec<WorkerRecord>,
+    closed_snapshots: Vec<core::MonthSnapshot>,
+    comp_base_period: String,
+    comp_target_period: String,
     audit: Vec<AuditItem>,
     audit_filter: i32,
+    audit_severity_filter: i32,
+    audit_type_filter: String,
     scales: Vec<ScaleRow>,
     scale_search: String,
     filter: PlantillaFilter,
     sort_col: SortColumn,
     sort_asc: bool,
+    inline_filter_kind: String,
     editing_plaza: Option<String>,
+    editing_username: Option<String>,
+    editing_scale_group: Option<String>,
+    admin_tab: i32,
     activity: Vec<ActivityEntry>,
     prefs: Preferences,
     system_accent: Option<(u8, u8, u8)>,
@@ -48,6 +58,7 @@ struct AppState {
 impl AppState {
     fn new() -> Self {
         let workers = core::demo_workers();
+        let closed_snapshots = core::build_closed_snapshots(&workers);
         let audit = core::demo_audit_items(&workers);
         let scales = core::demo_scales();
         let prefs = core::load_preferences();
@@ -55,7 +66,9 @@ impl AppState {
         let sort_asc = prefs.nomina_sort_asc;
         let system_accent = core::read_system_accent_rgb();
         let init_msg = format!("Base ficticia cargada: 47 plazas y 8 alertas en {ACTIVE_MONTH}.");
-        let comp_msg = format!("Comparativo disponible: {PREV_MONTH} → {ACTIVE_MONTH}.");
+        let comp_msg = format!(
+            "Histórico cerrado disponible: {OLDER_MONTH}, {PREV_MONTH} y {ACTIVE_MONTH}."
+        );
         let activity = vec![
             ActivityEntry {
                 timestamp: "08:00".to_string(),
@@ -79,14 +92,23 @@ impl AppState {
             current_user: None,
             active_page: NavPage::Dashboard,
             workers,
+            closed_snapshots,
+            comp_base_period: PREV_PERIOD.to_string(),
+            comp_target_period: ACTIVE_PERIOD.to_string(),
             audit,
             audit_filter: 0,
+            audit_severity_filter: 0,
+            audit_type_filter: String::new(),
             scales,
             scale_search: String::new(),
             filter: PlantillaFilter::default(),
             sort_col,
             sort_asc,
+            inline_filter_kind: String::new(),
             editing_plaza: None,
+            editing_username: None,
+            editing_scale_group: None,
+            admin_tab: 0,
             activity,
             prefs,
             system_accent,
@@ -110,6 +132,10 @@ impl AppState {
         self.current_user.and_then(|idx| self.users.get(idx))
     }
 
+    fn is_admin(&self) -> bool {
+        self.current_user().is_some_and(|u| u.role == Role::Admin)
+    }
+
     fn actor_name(&self) -> String {
         self.current_user()
             .map_or_else(|| "sistema".to_string(), |u| u.username.clone())
@@ -121,6 +147,16 @@ impl AppState {
             .filter(|a| a.is_open())
             .map(|a| a.plaza.as_str())
             .collect()
+    }
+
+    fn snapshot_for(&self, code: &str) -> (&str, &[WorkerRecord]) {
+        if code == ACTIVE_PERIOD {
+            return (ACTIVE_MONTH, &self.workers);
+        }
+        if let Some(snap) = self.closed_snapshots.iter().find(|s| s.code == code) {
+            return (snap.label, &snap.workers);
+        }
+        (ACTIVE_MONTH, &self.workers)
     }
 
     fn log_activity(&mut self, action: impl Into<String>) {
@@ -148,7 +184,7 @@ fn build_label() -> String {
         Some(label) if !label.trim().is_empty() => {
             format!("RH Salud v{version} · {}", label.trim())
         }
-        _ => format!("RH Salud v{version} · build local"),
+        _ => format!("RH Salud v{version} · build 22 (local)"),
     }
 }
 
@@ -166,14 +202,6 @@ fn short_estamento_label(est: &str) -> &'static str {
         "Administrativos" => "Admin.",
         _ => "Otro",
     }
-}
-
-fn pct_label(part: i64, total: i64) -> String {
-    if total <= 0 {
-        return "0.0 %".to_string();
-    }
-    let tenths = ((part * 1000 + total / 2) / total).clamp(0, 1000);
-    format!("{}.{} %", tenths / 10, tenths % 10)
 }
 
 fn show_toast(ui: &AppWindow, toast_timer: &Timer, message: &str, tone: i32) {
@@ -196,11 +224,33 @@ fn apply_preferences(ui: &AppWindow, state: &mut AppState) {
     state.last_dark_state = is_dark;
     let raw = state.prefs.accent.rgb(state.system_accent);
     let (r, g, b) = core::harmonize_accent_rgb(raw, is_dark);
-    theme.set_accent(Color::from_rgb_u8(r, g, b));
+    let accent = Color::from_rgb_u8(r, g, b);
+    theme.set_accent(accent);
     theme.set_accent_name(state.prefs.accent.label().into());
     theme.set_compact(state.prefs.density == DensityMode::Compact);
     theme.set_large_text(state.prefs.text_scale == TextScale::Large);
     theme.set_reduce_transparency(state.prefs.reduce_transparency);
+
+    // Sincroniza la paleta de SlintPlot con el modo claro/oscuro y acento activo.
+    let chart_colors = if is_dark {
+        vec![
+            accent,
+            Color::from_rgb_u8(0x94, 0xa3, 0xb8),
+            Color::from_rgb_u8(0xa7, 0x8b, 0xfa),
+            Color::from_rgb_u8(0x38, 0xbd, 0xf8),
+            Color::from_rgb_u8(0x34, 0xd3, 0x99),
+        ]
+    } else {
+        vec![
+            accent,
+            Color::from_rgb_u8(0x47, 0x55, 0x69),
+            Color::from_rgb_u8(0x7c, 0x3a, 0xed),
+            Color::from_rgb_u8(0x02, 0x84, 0xc7),
+            Color::from_rgb_u8(0x05, 0x96, 0x69),
+        ]
+    };
+    ui.global::<ChartTheme>()
+        .set_colors(ModelRc::new(VecModel::from(chart_colors)));
 }
 
 fn sync_session(ui: &AppWindow, state: &AppState) {
@@ -238,8 +288,7 @@ fn sync_dashboard(ui: &AppWindow, state: &AppState) {
     let men_count = stats.unique_persons.saturating_sub(stats.women_count);
     let shared_plazas = stats.covered_plazas.saturating_sub(stats.unique_persons);
     ui.set_kpi_covered(format!("{} / {}", stats.covered_plazas, stats.vacant_plazas).into());
-    let cov_detail = format!("Ver vacantes · {}", stats.coverage_pct_label());
-    ui.set_kpi_covered_detail(cov_detail.into());
+    ui.set_kpi_covered_detail(format!("Ver vacantes · {}", stats.coverage_pct_label()).into());
     ui.set_kpi_women(stats.women_pct_label().into());
     ui.set_kpi_women_detail(format!("{} mujeres · {men_count} hombres", stats.women_count).into());
     ui.set_kpi_mission(stats.in_mission_count.to_string().into());
@@ -276,7 +325,7 @@ fn sync_dashboard(ui: &AppWindow, state: &AppState) {
     ui.set_audit_warnings_chip(warn_active.into());
     ui.set_audit_resolved_chip(res_chip.into());
 
-    // 1. Barras verticales apiladas por los 9 estamentos reales
+    // 1. SlintPlot: personal por estamento (cubiertas vs vacantes, apilado)
     let mut est_counts: HashMap<&str, (usize, usize)> = HashMap::new();
     for w in &state.workers {
         let entry = est_counts.entry(w.estamento.as_str()).or_insert((0, 0));
@@ -286,100 +335,60 @@ fn sync_dashboard(ui: &AppWindow, state: &AppState) {
             entry.0 += 1;
         }
     }
-    let raw_max = est_counts.values().map(|&(c, v)| c + v).max().unwrap_or(1);
-    let axis_max = raw_max.max(4).div_ceil(3) * 3;
-    let axis_step = (axis_max / 4).max(1);
-    let axis_max_f = axis_max as f32;
-    ui.set_estamento_axis_max(axis_max as i32);
-    ui.set_estamento_axis_q3((axis_max - axis_step) as i32);
-    ui.set_estamento_axis_mid((axis_max / 2) as i32);
-    ui.set_estamento_axis_q1(axis_step as i32);
+    let mut est_labels: Vec<SharedString> = Vec::with_capacity(ESTAMENTOS.len());
+    let mut est_covered: Vec<f32> = Vec::with_capacity(ESTAMENTOS.len());
+    let mut est_vacant: Vec<f32> = Vec::with_capacity(ESTAMENTOS.len());
+    for &name in &ESTAMENTOS {
+        let (cov, vac) = est_counts.get(name).copied().unwrap_or((0, 0));
+        est_labels.push(short_estamento_label(name).into());
+        est_covered.push(cov as f32);
+        est_vacant.push(vac as f32);
+    }
+    ui.set_est_labels(ModelRc::new(VecModel::from(est_labels)));
+    ui.set_est_covered(ModelRc::new(VecModel::from(est_covered)));
+    ui.set_est_vacant(ModelRc::new(VecModel::from(est_vacant)));
 
-    let est_items: Vec<EstamentoBarItem> = ESTAMENTOS
-        .iter()
-        .map(|&name| {
-            let (covered, vacant) = est_counts.get(name).copied().unwrap_or((0, 0));
-            let total = covered + vacant;
-            EstamentoBarItem {
-                label: name.into(),
-                short_label: short_estamento_label(name).into(),
-                covered: covered as i32,
-                vacant: vacant as i32,
-                total: total as i32,
-                covered_ratio: (covered as f32 / axis_max_f).clamp(0.0, 1.0),
-                vacant_ratio: (vacant as f32 / axis_max_f).clamp(0.0, 1.0),
-                filter_key: name.into(),
-            }
-        })
-        .collect();
-    ui.set_chart_estamento(ModelRc::new(VecModel::from(est_items)));
-
-    // 2. Por grupo salarial
+    // 2. SlintPlot: plazas por grupo salarial
     let buckets = ["IV–IX", "X–XIV", "XV–XIX", "XX–XXV"];
     let mut grp_counts: HashMap<&str, usize> = HashMap::new();
     for w in &state.workers {
         *grp_counts.entry(w.group_bucket()).or_insert(0) += 1;
     }
-    let grp_max = grp_counts.values().copied().max().unwrap_or(1).max(1) as f32;
-    let total_plazas_i64 = stats.total_plazas.max(1) as i64;
-    let grp_items: Vec<BarItem> = buckets
+    let g_labels: Vec<SharedString> = buckets.iter().map(|&b| b.into()).collect();
+    let g_vals: Vec<f32> = buckets
         .iter()
-        .enumerate()
-        .map(|(i, &bucket)| {
-            let count = grp_counts.get(bucket).copied().unwrap_or(0);
-            BarItem {
-                label: bucket.into(),
-                value_text: core::plural_es(count, "plaza", "plazas").into(),
-                pct_text: pct_label(count as i64, total_plazas_i64).into(),
-                ratio: (count as f32 / grp_max).clamp(0.0, 1.0),
-                filter_key: bucket.into(),
-                tone: i as i32,
-            }
-        })
+        .map(|&b| grp_counts.get(b).copied().unwrap_or(0) as f32)
         .collect();
-    ui.set_chart_group(ModelRc::new(VecModel::from(grp_items)));
+    ui.set_group_labels(ModelRc::new(VecModel::from(g_labels)));
+    ui.set_group_counts(ModelRc::new(VecModel::from(g_vals)));
 
-    // 3. Desglose de nómina con importes y porcentaje
-    let pay_parts = [
-        ("Salario básico", stats.basic_total_cents, 0),
-        ("Antigüedad", stats.seniority_total_cents, 1),
-        ("Nocturnidad y guardia", stats.night_total_cents, 2),
-        ("Otros pagos", stats.other_total_cents, 3),
+    // 3. SlintPlot: desglose de nómina en CUP
+    let pay_labels: Vec<SharedString> = [
+        "Básico",
+        "Antigüedad",
+        "Nocturnidad",
+        "Otros pagos",
+    ]
+    .iter()
+    .map(|&s| s.into())
+    .collect();
+    let pay_values: Vec<f32> = vec![
+        stats.basic_total_cents as f32 / 100.0,
+        stats.seniority_total_cents as f32 / 100.0,
+        stats.night_total_cents as f32 / 100.0,
+        stats.other_total_cents as f32 / 100.0,
     ];
-    let pay_max = stats.total_payroll_cents.max(1) as f32;
-    let pay_total = stats.total_payroll_cents.max(1);
-    let pay_items: Vec<BarItem> = pay_parts
-        .iter()
-        .map(|&(label, cents, tone)| BarItem {
-            label: label.into(),
-            value_text: core::format_cents(cents).into(),
-            pct_text: pct_label(cents, pay_total).into(),
-            ratio: (cents as f32 / pay_max).clamp(0.0, 1.0),
-            filter_key: "".into(),
-            tone,
-        })
-        .collect();
-    ui.set_chart_payroll(ModelRc::new(VecModel::from(pay_items)));
+    ui.set_pay_labels(ModelRc::new(VecModel::from(pay_labels)));
+    ui.set_pay_values(ModelRc::new(VecModel::from(pay_values)));
 
-    // 4. Edad y sexo agrupado vertical
+    // 4. SlintPlot: distribución por edad y sexo
     let dist = core::age_sex_distribution(&state.workers);
-    let age_max = dist
-        .iter()
-        .map(|&(_, f, m)| f.max(m))
-        .max()
-        .unwrap_or(1)
-        .max(1) as f32;
-    let age_rows: Vec<AgeSexRow> = dist
-        .into_iter()
-        .map(|(bracket, women, men)| AgeSexRow {
-            bracket: bracket.into(),
-            women: women as i32,
-            men: men as i32,
-            women_ratio: (women as f32 / age_max).clamp(0.0, 1.0),
-            men_ratio: (men as f32 / age_max).clamp(0.0, 1.0),
-        })
-        .collect();
-    ui.set_chart_age_sex(ModelRc::new(VecModel::from(age_rows)));
+    let age_labels: Vec<SharedString> = dist.iter().map(|(b, _, _)| (*b).into()).collect();
+    let age_women: Vec<f32> = dist.iter().map(|&(_, f, _)| f as f32).collect();
+    let age_men: Vec<f32> = dist.iter().map(|&(_, _, m)| m as f32).collect();
+    ui.set_age_labels(ModelRc::new(VecModel::from(age_labels)));
+    ui.set_age_women(ModelRc::new(VecModel::from(age_women)));
+    ui.set_age_men(ModelRc::new(VecModel::from(age_men)));
 }
 
 fn sync_workers(ui: &AppWindow, state: &AppState) {
@@ -480,6 +489,7 @@ fn to_audit_row(a: &AuditItem, workers: &[WorkerRecord]) -> AuditRow {
     AuditRow {
         id: a.id as i32,
         rule: a.rule.as_str().into(),
+        kind: core::audit_kind_label(&a.rule).into(),
         title: a.title.as_str().into(),
         severity: a.severity.label().into(),
         is_error: a.severity == Severity::Error,
@@ -505,18 +515,42 @@ fn sync_audit(ui: &AppWindow, state: &AppState) {
             2 => !a.is_open(),
             _ => true,
         })
+        .filter(|a| match state.audit_severity_filter {
+            1 => a.severity == Severity::Error,
+            2 => a.severity == Severity::Warning,
+            _ => true,
+        })
+        .filter(|a| {
+            state.audit_type_filter.is_empty()
+                || core::audit_kind_label(&a.rule) == state.audit_type_filter
+        })
         .map(|a| to_audit_row(a, &state.workers))
         .collect();
     ui.set_audit_items(ModelRc::new(VecModel::from(rows)));
     ui.set_audit_filter(state.audit_filter);
+    ui.set_audit_severity_filter(state.audit_severity_filter);
+    ui.set_audit_type_filter(state.audit_type_filter.as_str().into());
+    ui.set_audit_open_auto_count(
+        state
+            .audit
+            .iter()
+            .filter(|a| a.is_open() && a.severity == Severity::Error)
+            .count() as i32,
+    );
 }
 
 fn sync_comparison(ui: &AppWindow, state: &AppState) {
-    let mut rows = core::demo_comparison();
-    let total_jan: i64 = rows.iter().map(|r| r.jan_payroll_cents).sum();
-    let total_feb: i64 = rows.iter().map(|r| r.feb_payroll_cents).sum();
-    let delta = total_feb - total_jan;
+    let (base_lbl, base_workers) = state.snapshot_for(&state.comp_base_period);
+    let (target_lbl, target_workers) = state.snapshot_for(&state.comp_target_period);
+
+    let (mut rows, movements, altas, bajas, base_cov, target_cov) =
+        core::compare_snapshots(base_workers, target_workers);
+    let total_base: i64 = rows.iter().map(|r| r.jan_payroll_cents).sum();
+    let total_target: i64 = rows.iter().map(|r| r.feb_payroll_cents).sum();
+    let delta = total_target - total_base;
     let delta_sign = if delta > 0 { "+" } else { "" };
+    let net_cov = target_cov as isize - base_cov as isize;
+    let net_sign = if net_cov > 0 { "+" } else { "" };
 
     core::sort_comparison(
         &mut rows,
@@ -524,14 +558,19 @@ fn sync_comparison(ui: &AppWindow, state: &AppState) {
         state.prefs.comp_sort_asc,
     );
 
+    ui.set_comp_base_period(state.comp_base_period.as_str().into());
+    ui.set_comp_base_label(base_lbl.into());
+    ui.set_comp_target_period(state.comp_target_period.as_str().into());
+    ui.set_comp_target_label(target_lbl.into());
     ui.set_comp_sort_col(state.prefs.comp_sort_col);
     ui.set_comp_sort_asc(state.prefs.comp_sort_asc);
     ui.set_comp_summary_delta(format!("{delta_sign}{}", core::format_cents(delta)).into());
-    ui.set_comp_summary_altas("2 altas".into());
-    ui.set_comp_summary_bajas("1 baja".into());
-    ui.set_comp_summary_net("+1 cubierta".into());
-    ui.set_comp_jan_total(core::format_cents(total_jan).into());
-    ui.set_comp_feb_total(core::format_cents(total_feb).into());
+    ui.set_comp_summary_altas(core::plural_es(altas, "alta", "altas").into());
+    ui.set_comp_summary_bajas(core::plural_es(bajas, "baja", "bajas").into());
+    ui.set_comp_summary_net(format!("{net_sign}{net_cov} cubierta(s)").into());
+    ui.set_comp_coverage_detail(format!("{base_cov} cub. → {target_cov} cub.").into());
+    ui.set_comp_jan_total(core::format_cents(total_base).into());
+    ui.set_comp_feb_total(core::format_cents(total_target).into());
 
     let items: Vec<ComparisonItem> = rows
         .into_iter()
@@ -552,23 +591,23 @@ fn sync_comparison(ui: &AppWindow, state: &AppState) {
         .collect();
     ui.set_comparison_rows(ModelRc::new(VecModel::from(items)));
 
-    let movements: Vec<MovementItem> = core::demo_movements()
+    let mov_items: Vec<MovementItem> = movements
         .into_iter()
         .map(|m| {
             let sign = if m.delta_cents > 0 { "+" } else { "" };
             MovementItem {
                 kind: m.kind.into(),
-                plaza: m.plaza.into(),
-                person: m.person.into(),
-                estamento: m.estamento.into(),
-                detail: m.detail.into(),
+                plaza: m.plaza.as_str().into(),
+                person: m.person.as_str().into(),
+                estamento: m.estamento.as_str().into(),
+                detail: m.detail.as_str().into(),
                 delta_label: format!("{sign}{}", core::format_cents(m.delta_cents)).into(),
                 positive: m.delta_cents > 0,
                 negative: m.delta_cents < 0,
             }
         })
         .collect();
-    ui.set_movement_rows(ModelRc::new(VecModel::from(movements)));
+    ui.set_movement_rows(ModelRc::new(VecModel::from(mov_items)));
 }
 
 fn sync_scales(ui: &AppWindow, state: &AppState) {
@@ -609,9 +648,11 @@ fn sync_users_and_activity(ui: &AppWindow, state: &AppState) {
             role_label: u.role.label().into(),
             is_admin: u.role == Role::Admin,
             can_export: core::can_user_export(u),
+            active: u.active,
         })
         .collect();
     ui.set_user_rows(ModelRc::new(VecModel::from(users)));
+    ui.set_admin_tab(state.admin_tab);
 
     let mut acts_ref: Vec<&ActivityEntry> = state.activity.iter().collect();
     core::sort_activity(
@@ -673,6 +714,19 @@ fn sync_table_settings(ui: &AppWindow, state: &AppState) {
             .collect::<Vec<_>>(),
     )));
 
+    ui.set_nomina_widths(ModelRc::new(VecModel::from(
+        state.prefs.nomina_widths.to_vec(),
+    )));
+    ui.set_comp_widths(ModelRc::new(VecModel::from(
+        state.prefs.comp_widths.to_vec(),
+    )));
+    ui.set_scale_widths(ModelRc::new(VecModel::from(
+        state.prefs.scale_widths.to_vec(),
+    )));
+    ui.set_activity_widths(ModelRc::new(VecModel::from(
+        state.prefs.activity_widths.to_vec(),
+    )));
+
     let target = state.table_settings_target;
     let title = match target {
         1 => "Ajustes de tabla — Comparativo",
@@ -687,10 +741,10 @@ fn sync_table_settings(ui: &AppWindow, state: &AppState) {
         1 => {
             let names = [
                 "Estamento",
-                "Ene cub.",
-                "Feb cub.",
-                "Nómina ene",
-                "Nómina feb",
+                "Base cub.",
+                "Comp. cub.",
+                "Nómina base",
+                "Nómina comp.",
                 "Diferencia",
             ];
             names
@@ -762,7 +816,7 @@ fn sync_table_settings(ui: &AppWindow, state: &AppState) {
                 ("Antigüedad", 2),
                 ("Adicionales", 3),
                 ("Vínculo", 4),
-                ("Total a cobrar", -1),
+                ("Calculado", -1),
             ];
             cols.iter()
                 .enumerate()
@@ -785,29 +839,27 @@ fn sync_table_settings(ui: &AppWindow, state: &AppState) {
     ui.set_table_settings_rows(ModelRc::new(VecModel::from(rows)));
 }
 
-fn sync_filter_menu(ui: &AppWindow, state: &AppState, kind: &str) {
+fn sync_inline_filter(ui: &AppWindow, state: &AppState) {
+    let kind = state.inline_filter_kind.as_str();
+    if kind.is_empty() {
+        ui.set_filter_menu_open(false);
+        ui.set_filter_menu_kind("".into());
+        return;
+    }
     let groups = ["IV–IX", "X–XIV", "XV–XIX", "XX–XXV"];
     let statuses = ["Cubiertas", "Vacantes"];
     let links = ["Plantilla", "Pluriempleo", "Contrato", "Adicionales"];
     let (title, current, options): (&str, &str, &[&str]) = match kind {
-        "estamento" => (
-            "Filtrar por estamento",
-            &state.filter.estamento,
-            &ESTAMENTOS,
-        ),
-        "category" => ("Filtrar por categoría", &state.filter.category, &CATEGORIES),
-        "group" => (
-            "Filtrar por grupo salarial",
-            &state.filter.group_bucket,
-            &groups,
-        ),
-        "status" => ("Filtrar por estado", &state.filter.status, &statuses),
-        _ => ("Filtrar por vínculo", &state.filter.vinculo, &links),
+        "estamento" => ("Estamento", &state.filter.estamento, &ESTAMENTOS),
+        "category" => ("Categoría", &state.filter.category, &CATEGORIES),
+        "group" => ("Grupo salarial", &state.filter.group_bucket, &groups),
+        "status" => ("Estado", &state.filter.status, &statuses),
+        _ => ("Vínculo", &state.filter.vinculo, &links),
     };
     let mut rows = Vec::with_capacity(options.len() + 1);
     rows.push(FilterOption {
         label: if kind == "category" {
-            "Todas las categorías".into()
+            "Todas".into()
         } else {
             "Todos".into()
         },
@@ -875,32 +927,31 @@ fn sync_import_export(ui: &AppWindow, state: &AppState) {
 
     if let Some(info) = file_info {
         let size_lbl = core::format_file_size(info.size_bytes);
-        let summary = if info.is_binary_excel {
-            format!(
-                "Archivo local: {} ({size_lbl}). Formato Excel binario listo para \
-                 mapear al esquema fijo de 23 columnas (sin subir datos; lectura de \
-                 filas .xlsx pendiente para la próxima fase).",
-                info.file_name
-            )
+        let sheet_lbl = if info.sheet_name.is_empty() {
+            "Texto tabular".to_string()
         } else {
-            format!(
-                "Archivo local: {} ({size_lbl}) · {} col. detectadas · {}/23 \
-                 mapeadas al esquema fijo · ~{} filas de datos (solo vista previa local).",
-                info.file_name,
-                info.detected_columns,
-                info.matched_columns,
-                info.data_rows_estimate
-            )
+            format!("Hoja «{}»", info.sheet_name)
         };
+        let summary = format!(
+            "{sheet_lbl} · fila encabezados {} · {size_lbl} · {}/23 columnas mapeadas · \
+             {} fila(s) leída(s) · {} error(es) y {} aviso(s) en vista previa.",
+            info.header_row,
+            info.matched_columns,
+            info.parsed_workers.len(),
+            info.preview_errors,
+            info.preview_warnings
+        );
         ui.set_import_file_name(info.file_name.as_str().into());
         ui.set_import_file_summary(summary.into());
         ui.set_import_has_file(has_file);
         ui.set_import_matched_count(info.matched_columns as i32);
+        ui.set_import_can_apply(!info.parsed_workers.is_empty());
     } else {
         ui.set_import_file_name("".into());
         ui.set_import_file_summary("".into());
         ui.set_import_has_file(false);
         ui.set_import_matched_count(0);
+        ui.set_import_can_apply(false);
     }
 
     ui.set_import_errors_count(errors);
@@ -1002,6 +1053,14 @@ fn category_for_estamento(estamento: &str) -> &'static str {
     }
 }
 
+fn period_label_for(code: &str) -> &'static str {
+    match code {
+        OLDER_PERIOD => OLDER_MONTH,
+        PREV_PERIOD => PREV_MONTH,
+        _ => ACTIVE_MONTH,
+    }
+}
+
 fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &Rc<Timer>) {
     // Login manual
     {
@@ -1017,6 +1076,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 let idx = st.users.iter().position(|u| u.username == uname);
                 st.current_user = idx;
                 st.active_page = NavPage::Dashboard;
+                st.inline_filter_kind.clear();
                 st.log_activity(format!("Inició sesión ({}).", role.label()));
                 app.set_login_error("".into());
                 app.set_login_password("".into());
@@ -1025,7 +1085,8 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 show_toast(&app, &timer, &format!("Bienvenido, {display}."), 4);
             } else {
                 app.set_login_error(
-                    "Credenciales no válidas. Usa admin / Admin123! o consulta / Lectura123!."
+                    "Credenciales no válidas o usuario inactivo. \
+                     Usa admin / Admin123! o consulta / Lectura123!."
                         .into(),
                 );
             }
@@ -1041,14 +1102,19 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
             let target = if as_admin { "admin" } else { "consulta" };
-            let idx = st.users.iter().position(|u| u.username == target);
-            st.current_user = idx;
+            let found = st
+                .users
+                .iter()
+                .position(|u| u.username == target && u.active);
+            let Some(idx) = found else {
+                show_toast(&app, &timer, "La cuenta demo está desactivada.", 2);
+                return;
+            };
+            st.current_user = Some(idx);
             st.active_page = NavPage::Dashboard;
-            let role_lbl = st.current_user().map_or("", |u| u.role.label()).to_string();
-            let name = st
-                .current_user()
-                .map_or("", |u| u.display_name.as_str())
-                .to_string();
+            st.inline_filter_kind.clear();
+            let role_lbl = st.users[idx].role.label().to_string();
+            let name = st.users[idx].display_name.clone();
             st.log_activity(format!("Acceso demo como {role_lbl}."));
             app.set_login_error("".into());
             app.set_login_username(target.into());
@@ -1070,9 +1136,14 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             st.log_activity("Cerró sesión.");
             st.current_user = None;
             st.active_page = NavPage::Dashboard;
+            st.inline_filter_kind.clear();
             st.editing_plaza = None;
+            st.editing_username = None;
+            st.editing_scale_group = None;
             app.set_command_open(false);
             app.set_worker_modal_open(false);
+            app.set_user_modal_open(false);
+            app.set_scale_modal_open(false);
             app.set_audit_confirm_open(false);
             app.set_audit_ignore_open(false);
             app.set_table_settings_open(false);
@@ -1087,7 +1158,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
-    // Navegación con control de permisos
+    // Navegación con control estricto de permisos
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -1107,14 +1178,13 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 return;
             }
             st.active_page = page;
+            st.inline_filter_kind.clear();
+            app.set_filter_menu_open(false);
             app.set_active_page(page as i32);
-            if app.get_is_narrow() {
-                app.set_sidebar_open(false);
-            }
         });
     }
 
-    // Filtros cruzados desde KPIs o gráficos del Dashboard / Comparativo
+    // Filtros cruzados desde KPIs o gráficos SlintPlot
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -1122,6 +1192,8 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
             st.filter.clear();
+            st.inline_filter_kind.clear();
+            app.set_filter_menu_open(false);
             match kind.as_str() {
                 "status" => st.filter.status = value.to_string(),
                 "estamento" => st.filter.estamento = value.to_string(),
@@ -1141,10 +1213,62 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
+        ui.on_chart_estamento_clicked(move |idx| {
+            if let Some(&name) = ESTAMENTOS.get(idx as usize) {
+                let Some(app) = weak.upgrade() else { return };
+                let mut st = state.borrow_mut();
+                st.filter.clear();
+                st.filter.estamento = name.to_string();
+                st.active_page = NavPage::Plantilla;
+                app.set_active_page(NavPage::Plantilla as i32);
+                sync_workers(&app, &st);
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_chart_group_clicked(move |idx| {
+            let buckets = ["IV–IX", "X–XIV", "XV–XIX", "XX–XXV"];
+            if let Some(&b) = buckets.get(idx as usize) {
+                let Some(app) = weak.upgrade() else { return };
+                let mut st = state.borrow_mut();
+                st.filter.clear();
+                st.filter.group_bucket = b.to_string();
+                st.active_page = NavPage::Plantilla;
+                app.set_active_page(NavPage::Plantilla as i32);
+                sync_workers(&app, &st);
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_chart_age_clicked(move |idx| {
+            let brackets = ["< 30", "30–44", "45–59", "60+"];
+            if let Some(&b) = brackets.get(idx as usize) {
+                let Some(app) = weak.upgrade() else { return };
+                let mut st = state.borrow_mut();
+                st.filter.clear();
+                st.filter.age_bracket = b.to_string();
+                st.active_page = NavPage::Plantilla;
+                app.set_active_page(NavPage::Plantilla as i32);
+                sync_workers(&app, &st);
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
         ui.on_clear_plantilla_filters(move || {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
             st.filter.clear();
+            st.inline_filter_kind.clear();
+            app.set_filter_menu_open(false);
             sync_workers(&app, &st);
         });
     }
@@ -1163,21 +1287,15 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
-        ui.on_worker_status_changed(move |val: SharedString| {
-            let Some(app) = weak.upgrade() else { return };
-            let mut st = state.borrow_mut();
-            st.filter.status = val.to_string();
-            sync_workers(&app, &st);
-        });
-    }
-
-    {
-        let weak = ui.as_weak();
-        let state = Rc::clone(state);
         ui.on_open_filter_menu(move |kind: SharedString| {
             let Some(app) = weak.upgrade() else { return };
-            let st = state.borrow();
-            sync_filter_menu(&app, &st, kind.as_str());
+            let mut st = state.borrow_mut();
+            if st.inline_filter_kind == kind.as_str() {
+                st.inline_filter_kind.clear();
+            } else {
+                st.inline_filter_kind = kind.to_string();
+            }
+            sync_inline_filter(&app, &st);
         });
     }
 
@@ -1196,6 +1314,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 "vinculo" => st.filter.vinculo = val,
                 _ => {}
             }
+            st.inline_filter_kind.clear();
             app.set_filter_menu_open(false);
             sync_workers(&app, &st);
         });
@@ -1223,6 +1342,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
+    // Ordenación y redimensionado de columnas (persistente)
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -1301,7 +1421,71 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
-    // Ajustes de tabla (tuerca: ordenación, alineación por columna y columnas visibles)
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_set_col_width(move |table_idx, col_idx, width_px| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let w = width_px.clamp(42, 640);
+            let ci = col_idx.max(0) as usize;
+            match table_idx {
+                1 => {
+                    if ci < st.prefs.comp_widths.len() {
+                        st.prefs.comp_widths[ci] = w;
+                    }
+                }
+                2 => {
+                    if ci < st.prefs.scale_widths.len() {
+                        st.prefs.scale_widths[ci] = w;
+                    }
+                }
+                3 => {
+                    if ci < st.prefs.activity_widths.len() {
+                        st.prefs.activity_widths[ci] = w;
+                    }
+                }
+                _ => {
+                    if ci < st.prefs.nomina_widths.len() {
+                        st.prefs.nomina_widths[ci] = w;
+                    }
+                }
+            }
+            let _ = core::save_preferences(&st.prefs);
+            sync_table_settings(&app, &st);
+        });
+    }
+
+    // Selectores de mes base y mes a comparar (Comparativo)
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_set_comp_base(move |code: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let c = code.to_string();
+            if c == OLDER_PERIOD || c == PREV_PERIOD || c == ACTIVE_PERIOD {
+                st.comp_base_period = c;
+                sync_comparison(&app, &st);
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_set_comp_target(move |code: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let c = code.to_string();
+            if c == OLDER_PERIOD || c == PREV_PERIOD || c == ACTIVE_PERIOD {
+                st.comp_target_period = c;
+                sync_comparison(&app, &st);
+            }
+        });
+    }
+
+    // Ajustes de tabla (tuerca)
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -1393,8 +1577,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_open_new_worker(move || {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            let allowed = st.current_user().is_some_and(core::can_user_edit_workers);
-            if !allowed {
+            if !st.current_user().is_some_and(core::can_user_edit_workers) {
                 show_toast(
                     &app,
                     &timer,
@@ -1428,12 +1611,13 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             app.set_wm_g_elec("0.00".into());
             app.set_wm_ptes_hosp("0.00".into());
             app.set_wm_guayabo("0.00".into());
+            app.set_wm_total_preview("0.00".into());
             app.set_wm_error("".into());
             app.set_worker_modal_open(true);
         });
     }
 
-    // Modal: Ver / Editar trabajador existente
+    // Modal: Ver (solo lectura real) / Editar trabajador existente
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -1455,7 +1639,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let title = if can_edit {
                 format!("Editar plaza {}", w.plaza)
             } else {
-                format!("Detalle de plaza {}", w.plaza)
+                format!("Ficha de plaza {} (solo lectura)", w.plaza)
             };
             app.set_wm_title(title.into());
             app.set_wm_plaza(w.plaza.as_str().into());
@@ -1479,6 +1663,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             app.set_wm_g_elec(core::format_cents(w.g_elec_cents).into());
             app.set_wm_ptes_hosp(core::format_cents(w.ptes_hosp_cents).into());
             app.set_wm_guayabo(core::format_cents(w.guayabo_cents).into());
+            app.set_wm_total_preview(core::format_cents(w.total_cents()).into());
             app.set_wm_error("".into());
             app.set_worker_modal_open(true);
         });
@@ -1495,12 +1680,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             app.set_worker_modal_open(false);
             app.set_wm_error("".into());
             if !was_readonly {
-                show_toast(
-                    &app,
-                    &timer,
-                    "Operación cancelada. No se guardó ningún cambio.",
-                    1,
-                );
+                show_toast(&app, &timer, "Cambios descartados.", 1);
             }
         });
     }
@@ -1512,8 +1692,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_save_worker_modal(move || {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            let allowed = st.current_user().is_some_and(core::can_user_edit_workers);
-            if !allowed {
+            if !st.current_user().is_some_and(core::can_user_edit_workers) {
                 app.set_worker_modal_open(false);
                 return;
             }
@@ -1592,6 +1771,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                     w.g_elec_cents = g_elec_cents;
                     w.ptes_hosp_cents = ptes_hosp_cents;
                     w.guayabo_cents = guayabo_cents;
+                    w.reported_total_cents = None;
                     w.vacant = is_vacant_edit;
                 }
                 st.log_activity(format!("Plaza actualizada: {target_plaza} · {full_name}."));
@@ -1600,7 +1780,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 st.workers.insert(
                     0,
                     WorkerRecord {
-                        period: "2026-02".to_string(),
+                        period: ACTIVE_PERIOD.to_string(),
                         plaza: plaza.clone(),
                         full_name: full_name.clone(),
                         ci,
@@ -1636,16 +1816,20 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 format!("Trabajador {full_name} guardado en {plaza}.")
             };
 
+            let updated_audit = core::rebuild_audit_items(&st.workers, &st.audit);
+            st.audit = updated_audit;
             app.set_worker_modal_open(false);
             sync_dashboard(&app, &st);
             sync_workers(&app, &st);
+            sync_audit(&app, &st);
+            sync_comparison(&app, &st);
             sync_users_and_activity(&app, &st);
             sync_import_export(&app, &st);
             show_toast(&app, &timer, &toast_msg, 4);
         });
     }
 
-    // Auditoría: filtro, aplicar corrección con confirmación, ignorar y deshacer
+    // Auditoría: filtros por estado, gravedad, tipo y acciones (admin)
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -1660,15 +1844,117 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
+        ui.on_audit_severity_changed(move |sev| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.audit_severity_filter = sev;
+            sync_audit(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_audit_type_changed(move |kind: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.audit_type_filter = kind.to_string();
+            sync_audit(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_recalc_audit(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            let next = core::rebuild_audit_items(&st.workers, &st.audit);
+            let open_cnt = next.iter().filter(|a| a.is_open()).count();
+            st.audit = next;
+            st.log_activity(format!("Auditoría recalculada: {open_cnt} alerta(s) activa(s)."));
+            sync_dashboard(&app, &st);
+            sync_workers(&app, &st);
+            sync_audit(&app, &st);
+            sync_users_and_activity(&app, &st);
+            sync_import_export(&app, &st);
+            show_toast(
+                &app,
+                &timer,
+                &format!("Auditoría actualizada: {open_cnt} alerta(s) activa(s)."),
+                1,
+            );
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_batch_resolve_audit(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            let ids: Vec<usize> = st
+                .audit
+                .iter()
+                .filter(|a| a.is_open() && a.severity == Severity::Error)
+                .map(|a| a.id)
+                .collect();
+            let mut fixed = 0usize;
+            for id in ids {
+                if let Some(pos) = st.audit.iter().position(|a| a.id == id) {
+                    let mut item = st.audit[pos].clone();
+                    core::apply_audit_fix(&mut st.workers, &mut item);
+                    st.audit[pos] = item;
+                    fixed += 1;
+                }
+            }
+            if fixed == 0 {
+                show_toast(&app, &timer, "No hay errores automáticos pendientes.", 1);
+                return;
+            }
+            st.log_activity(format!("Corrección en lote aplicada: {fixed} error(es)."));
+            sync_dashboard(&app, &st);
+            sync_workers(&app, &st);
+            sync_audit(&app, &st);
+            sync_comparison(&app, &st);
+            sync_users_and_activity(&app, &st);
+            sync_import_export(&app, &st);
+            show_toast(
+                &app,
+                &timer,
+                &format!("{fixed} error(es) corregidos automáticamente."),
+                4,
+            );
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
         ui.on_request_resolve_audit(move |id| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            if let Some(item) = st.audit.iter().find(|a| a.id == id as usize) {
-                let title = item.title.clone();
-                let plaza = item.plaza.clone();
-                let actual = item.actual_value.clone();
-                let suggested = item.suggested_value.clone();
-                let action = item.fix_label.clone();
+            if !st.is_admin() {
+                return;
+            }
+            let found = st.audit.iter().find(|a| a.id == id as usize).map(|item| {
+                (
+                    item.title.clone(),
+                    item.plaza.clone(),
+                    item.actual_value.clone(),
+                    item.suggested_value.clone(),
+                    item.fix_label.clone(),
+                )
+            });
+            if let Some((title, plaza, actual, suggested, action)) = found {
                 st.pending_resolve_id = Some(id as usize);
                 app.set_audit_confirm_id(id);
                 app.set_audit_confirm_title(format!("{title} ({plaza})").into());
@@ -1689,6 +1975,10 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_confirm_resolve_audit(move || {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                app.set_audit_confirm_open(false);
+                return;
+            }
             let target_id = st.pending_resolve_id.take();
             app.set_audit_confirm_open(false);
             if let Some(id) = target_id {
@@ -1702,6 +1992,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                     sync_dashboard(&app, &st);
                     sync_workers(&app, &st);
                     sync_audit(&app, &st);
+                    sync_comparison(&app, &st);
                     sync_users_and_activity(&app, &st);
                     sync_import_export(&app, &st);
                     show_toast(
@@ -1721,6 +2012,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_request_ignore_audit(move |id| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
             let found = st
                 .audit
                 .iter()
@@ -1748,6 +2042,10 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 return;
             }
             let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                app.set_audit_ignore_open(false);
+                return;
+            }
             let target_id = st.pending_ignore_id.take();
             app.set_audit_ignore_open(false);
             let mut label = None;
@@ -1777,6 +2075,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_undo_audit(move |id| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
             let idx = st.audit.iter().position(|a| a.id == id as usize);
             if let Some(i) = idx {
                 let mut item = st.audit[i].clone();
@@ -1787,6 +2088,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 sync_dashboard(&app, &st);
                 sync_workers(&app, &st);
                 sync_audit(&app, &st);
+                sync_comparison(&app, &st);
                 sync_users_and_activity(&app, &st);
                 sync_import_export(&app, &st);
                 show_toast(&app, &timer, &format!("Alerta reactivada: {desc}."), 1);
@@ -1808,7 +2110,21 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
-    // Escalas IV–XXV
+    // Administración: pestañas, usuarios CRUD y escalas salariales editables
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_set_admin_tab(move |tab| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            st.admin_tab = tab.clamp(0, 2);
+            app.set_admin_tab(st.admin_tab);
+        });
+    }
+
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -1820,7 +2136,282 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
-    // Exportación con diálogo nativo (Excel CSV/TSV, plantilla limpia y lista de errores)
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_open_edit_scale(move |group: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            let found = st
+                .scales
+                .iter()
+                .find(|s| s.group == group.as_str())
+                .cloned();
+            if let Some(s) = found {
+                st.editing_scale_group = Some(s.group.clone());
+                app.set_sm_group(s.group.as_str().into());
+                app.set_sm_base(core::format_cents(s.base_cents).into());
+                app.set_sm_seniority(core::format_cents(s.seniority_cents).into());
+                app.set_sm_night(core::format_cents(s.night_cents).into());
+                app.set_sm_extra(core::format_cents(s.extra_cents).into());
+                app.set_sm_error("".into());
+                app.set_scale_modal_open(true);
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_cancel_scale_modal(move || {
+            let Some(app) = weak.upgrade() else { return };
+            state.borrow_mut().editing_scale_group = None;
+            app.set_scale_modal_open(false);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_save_scale_modal(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                app.set_scale_modal_open(false);
+                return;
+            }
+            let Some(base) = core::parse_cents(&app.get_sm_base()) else {
+                app.set_sm_error("Salario básico inválido.".into());
+                return;
+            };
+            let sen = core::parse_cents(&app.get_sm_seniority()).unwrap_or(0);
+            let night = core::parse_cents(&app.get_sm_night()).unwrap_or(0);
+            let extra = core::parse_cents(&app.get_sm_extra()).unwrap_or(0);
+            let Some(grp) = st.editing_scale_group.take() else {
+                app.set_scale_modal_open(false);
+                return;
+            };
+            if let Some(s) = st.scales.iter_mut().find(|s| s.group == grp) {
+                s.base_cents = base;
+                s.seniority_cents = sen;
+                s.night_cents = night;
+                s.extra_cents = extra;
+            }
+            let scales_copy = st.scales.clone();
+            let touched = core::recalculate_workers_from_scales(&mut st.workers, &scales_copy);
+            let next_audit = core::rebuild_audit_items(&st.workers, &st.audit);
+            st.audit = next_audit;
+            st.log_activity(format!(
+                "Escala {grp} actualizada ({touched} plaza(s) activas recalculadas; \
+                 meses cerrados intactos)."
+            ));
+            app.set_scale_modal_open(false);
+            sync_scales(&app, &st);
+            sync_dashboard(&app, &st);
+            sync_workers(&app, &st);
+            sync_audit(&app, &st);
+            sync_comparison(&app, &st);
+            sync_users_and_activity(&app, &st);
+            sync_import_export(&app, &st);
+            show_toast(
+                &app,
+                &timer,
+                &format!("Escala {grp} guardada ({touched} plazas recalculadas)."),
+                4,
+            );
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_open_new_user(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            st.editing_username = None;
+            app.set_um_editing(false);
+            app.set_um_title("Nuevo usuario".into());
+            app.set_um_username("".into());
+            app.set_um_display_name("".into());
+            app.set_um_password("".into());
+            app.set_um_is_admin(false);
+            app.set_um_can_export(false);
+            app.set_um_active(true);
+            app.set_um_error("".into());
+            app.set_user_modal_open(true);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_open_edit_user(move |username: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            let found = st
+                .users
+                .iter()
+                .find(|u| u.username == username.as_str())
+                .cloned();
+            if let Some(u) = found {
+                st.editing_username = Some(u.username.clone());
+                app.set_um_editing(true);
+                app.set_um_title(format!("Editar @{}", u.username).into());
+                app.set_um_username(u.username.as_str().into());
+                app.set_um_display_name(u.display_name.as_str().into());
+                app.set_um_password("".into());
+                app.set_um_is_admin(u.role == Role::Admin);
+                app.set_um_can_export(u.can_export);
+                app.set_um_active(u.active);
+                app.set_um_error("".into());
+                app.set_user_modal_open(true);
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_cancel_user_modal(move || {
+            let Some(app) = weak.upgrade() else { return };
+            state.borrow_mut().editing_username = None;
+            app.set_user_modal_open(false);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_save_user_modal(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                app.set_user_modal_open(false);
+                return;
+            }
+            let uname = app.get_um_username().trim().to_lowercase();
+            let dname = app.get_um_display_name().trim().to_string();
+            let pass = app.get_um_password().to_string();
+            let role = if app.get_um_is_admin() {
+                Role::Admin
+            } else {
+                Role::Reader
+            };
+            let can_export = app.get_um_can_export() || role == Role::Admin;
+            let active = app.get_um_active();
+
+            if uname.is_empty() || dname.is_empty() {
+                app.set_um_error("Completa el usuario y el nombre visible.".into());
+                return;
+            }
+            let msg = if let Some(target) = st.editing_username.take() {
+                if let Some(u) = st.users.iter_mut().find(|u| u.username == target) {
+                    u.display_name = dname;
+                    if !pass.trim().is_empty() {
+                        u.password_demo = pass;
+                    }
+                    u.role = role;
+                    u.can_export = can_export;
+                    u.active = active;
+                }
+                st.log_activity(format!("Usuario @{target} actualizado."));
+                format!("Usuario @{target} guardado.")
+            } else {
+                if st.users.iter().any(|u| u.username == uname) {
+                    app.set_um_error("Ya existe un usuario con ese identificador.".into());
+                    return;
+                }
+                if pass.trim().len() < 4 {
+                    app.set_um_error("Ingresa una clave de al menos 4 caracteres.".into());
+                    return;
+                }
+                st.users.push(UserAccount {
+                    username: uname.clone(),
+                    display_name: dname,
+                    password_demo: pass,
+                    role,
+                    can_export,
+                    active,
+                });
+                st.log_activity(format!("Usuario @{uname} creado ({}).", role.label()));
+                format!("Usuario @{uname} creado.")
+            };
+            app.set_user_modal_open(false);
+            sync_users_and_activity(&app, &st);
+            sync_session(&app, &st);
+            show_toast(&app, &timer, &msg, 4);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_toggle_user_active(move |username: SharedString, active: bool| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            let self_name = st.actor_name();
+            if username.as_str() == self_name && !active {
+                show_toast(&app, &timer, "No puedes desactivar tu propia cuenta.", 2);
+                return;
+            }
+            if let Some(target) = st.users.iter_mut().find(|u| u.username == username.as_str()) {
+                target.active = active;
+                let msg = if active {
+                    format!("Usuario @{} activado.", target.username)
+                } else {
+                    format!("Usuario @{} desactivado.", target.username)
+                };
+                st.log_activity(msg.clone());
+                sync_users_and_activity(&app, &st);
+                show_toast(&app, &timer, &msg, 1);
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_toggle_user_export(move |username: SharedString, allowed: bool| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            if let Some(target) = st
+                .users
+                .iter_mut()
+                .find(|u| u.username == username.as_str() && u.role == Role::Reader)
+            {
+                target.can_export = allowed;
+                let msg = if allowed {
+                    format!("Exportación habilitada para @{}.", target.username)
+                } else {
+                    format!("Exportación deshabilitada para @{}.", target.username)
+                };
+                st.log_activity(msg.clone());
+                sync_users_and_activity(&app, &st);
+                show_toast(&app, &timer, &msg, 1);
+            }
+        });
+    }
+
+    // Exportación real .xlsx con rust_xlsxwriter y diálogo nativo
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -1842,8 +2433,8 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 return;
             }
             let Some(path) = core::save_export_file_dialog(
-                "RH-Salud-Febrero-2026.csv",
-                "Exportar nómina como Excel",
+                "RH-Salud-Febrero-2026.xlsx",
+                "Exportar nómina como Excel (.xlsx)",
             ) else {
                 show_toast(&app, &timer, "Exportación cancelada.", 1);
                 return;
@@ -1853,7 +2444,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                     let path_str = path.display().to_string();
                     let mut st = state.borrow_mut();
                     st.last_export_path = path_str.clone();
-                    st.log_activity("Exportación demo guardada (esquema fijo completo).");
+                    st.log_activity("Nómina exportada en Excel (.xlsx) con formato original.");
                     app.set_last_export_path(path_str.as_str().into());
                     sync_users_and_activity(&app, &st);
                     show_toast(&app, &timer, &format!("Archivo guardado: {path_str}"), 4);
@@ -1878,8 +2469,8 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 return;
             }
             let Some(path) = core::save_export_file_dialog(
-                "RH-Salud-plantilla-limpia.csv",
-                "Guardar plantilla limpia",
+                "RH-Salud-plantilla-limpia.xlsx",
+                "Guardar plantilla limpia (.xlsx)",
             ) else {
                 show_toast(&app, &timer, "Guardado de plantilla cancelado.", 1);
                 return;
@@ -1889,7 +2480,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                     let path_str = path.display().to_string();
                     let mut st = state.borrow_mut();
                     st.last_template_path = path_str.clone();
-                    st.log_activity("Plantilla limpia del esquema fijo guardada.");
+                    st.log_activity("Plantilla limpia .xlsx del esquema fijo guardada.");
                     app.set_last_template_path(path_str.as_str().into());
                     sync_users_and_activity(&app, &st);
                     show_toast(&app, &timer, &format!("Plantilla guardada: {path_str}"), 4);
@@ -1915,8 +2506,8 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 return;
             }
             let Some(path) = core::save_export_file_dialog(
-                "RH-Salud-errores-Febrero-2026.csv",
-                "Exportar lista de errores",
+                "RH-Salud-errores-Febrero-2026.xlsx",
+                "Exportar lista de errores (.xlsx)",
             ) else {
                 show_toast(&app, &timer, "Exportación de errores cancelada.", 1);
                 return;
@@ -1926,7 +2517,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                     let path_str = path.display().to_string();
                     let mut st = state.borrow_mut();
                     st.last_errors_export_path = path_str.clone();
-                    st.log_activity("Lista de errores de auditoría exportada.");
+                    st.log_activity("Lista de errores de auditoría exportada en .xlsx.");
                     app.set_last_errors_export_path(path_str.as_str().into());
                     sync_users_and_activity(&app, &st);
                     show_toast(&app, &timer, &format!("Errores guardados: {path_str}"), 4);
@@ -1936,13 +2527,17 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
-    // Selección local de archivo Excel / CSV + asistente de mapeo fijo
+    // Importación real con calamine (Excel .xlsx/.xls/.ods y CSV/TSV)
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
         let timer = Rc::clone(toast_timer);
         ui.on_pick_import_file_clicked(move || {
             let Some(app) = weak.upgrade() else { return };
+            if !state.borrow().is_admin() {
+                show_toast(&app, &timer, "Solo un administrador puede importar.", 2);
+                return;
+            }
             let Some(path) = core::pick_import_file_dialog("Abrir Excel o CSV") else {
                 show_toast(&app, &timer, "Selección de archivo cancelada.", 1);
                 return;
@@ -1950,16 +2545,23 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             match core::inspect_import_file(&path) {
                 Ok(info) => {
                     let fname = info.file_name.clone();
+                    let rows_cnt = info.parsed_workers.len();
+                    let matched = info.matched_columns;
                     let mut st = state.borrow_mut();
                     st.import_status_text = format!(
-                        "Archivo seleccionado localmente: {fname} · Esquema fijo invariable \
-                         de 23 columnas (sin subir datos)."
+                        "Vista previa lista: {fname} · {matched}/23 columnas mapeadas · \
+                         {rows_cnt} fila(s) leída(s). Pulsa «Aplicar importación» para cargar."
                     );
                     st.import_file = Some(info);
-                    st.log_activity(format!("Archivo seleccionado para mapeo: {fname}."));
+                    st.log_activity(format!("Excel leído para vista previa: {fname}."));
                     sync_import_export(&app, &st);
                     sync_users_and_activity(&app, &st);
-                    show_toast(&app, &timer, &format!("Archivo cargado: {fname}"), 4);
+                    show_toast(
+                        &app,
+                        &timer,
+                        &format!("{fname}: {rows_cnt} filas listas para aplicar."),
+                        4,
+                    );
                 }
                 Err(err) => show_toast(&app, &timer, &err, 2),
             }
@@ -1974,8 +2576,8 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let mut st = state.borrow_mut();
             st.import_file = None;
             st.import_status_text = format!(
-                "Snapshot activo: {ACTIVE_MONTH} · 47 plazas mapeadas al esquema fijo \
-                 (sin archivo Excel cargado)."
+                "Snapshot activo: {ACTIVE_MONTH} · {} plazas cargadas.",
+                st.workers.len()
             );
             sync_import_export(&app, &st);
         });
@@ -1985,54 +2587,44 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         let weak = ui.as_weak();
         let state = Rc::clone(state);
         let timer = Rc::clone(toast_timer);
-        ui.on_simulate_import_clicked(move || {
+        ui.on_apply_import_clicked(move || {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            let stats = core::compute_dashboard_stats(&st.workers, &st.audit);
-            let msg = format!(
-                "Validación simulada ({ACTIVE_MONTH}): {} filas mapeadas al esquema fijo \
-                 · {} err. · {} avisos.",
-                stats.total_plazas, stats.active_errors, stats.active_warnings
-            );
-            st.import_status_text = msg.clone();
-            st.log_activity("Simulación de importación Excel validada contra el esquema fijo.");
-            sync_import_export(&app, &st);
-            sync_users_and_activity(&app, &st);
-            show_toast(&app, &timer, &msg, 1);
-        });
-    }
-
-    // Permiso «Permitir exportar» por usuario lector
-    {
-        let weak = ui.as_weak();
-        let state = Rc::clone(state);
-        let timer = Rc::clone(toast_timer);
-        ui.on_toggle_user_export(move |username: SharedString, allowed: bool| {
-            let Some(app) = weak.upgrade() else { return };
-            let mut st = state.borrow_mut();
-            let is_admin = st.current_user().is_some_and(|u| u.role == Role::Admin);
-            if !is_admin {
+            if !st.is_admin() {
                 return;
             }
-            if let Some(target) = st
-                .users
-                .iter_mut()
-                .find(|u| u.username == username.as_str() && u.role == Role::Reader)
-            {
-                target.can_export = allowed;
-                let msg = if allowed {
-                    format!("Exportación habilitada para «{}».", target.username)
-                } else {
-                    format!("Exportación deshabilitada para «{}».", target.username)
-                };
-                st.log_activity(msg.clone());
-                sync_users_and_activity(&app, &st);
-                show_toast(&app, &timer, &msg, 1);
+            let Some(info) = st.import_file.take() else {
+                show_toast(&app, &timer, "Selecciona primero un archivo Excel.", 2);
+                return;
+            };
+            if info.parsed_workers.is_empty() {
+                show_toast(&app, &timer, "El archivo no contiene filas válidas.", 2);
+                st.import_file = Some(info);
+                return;
             }
+            let count = info.parsed_workers.len();
+            let fname = info.file_name;
+            st.workers = info.parsed_workers;
+            let next_audit = core::rebuild_audit_items(&st.workers, &[]);
+            let open_alerts = next_audit.iter().filter(|a| a.is_open()).count();
+            st.audit = next_audit;
+            let msg = format!(
+                "Importación aplicada desde {fname}: {count} plaza(s) cargadas · \
+                 {open_alerts} alerta(s) en Auditoría."
+            );
+            st.import_status_text = msg.clone();
+            st.log_activity(format!("Importación aplicada: {fname} ({count} plazas)."));
+            sync_dashboard(&app, &st);
+            sync_workers(&app, &st);
+            sync_audit(&app, &st);
+            sync_comparison(&app, &st);
+            sync_users_and_activity(&app, &st);
+            sync_import_export(&app, &st);
+            show_toast(&app, &timer, &msg, 4);
         });
     }
 
-    // Ajustes de apariencia (persistentes entre arranques)
+    // Ajustes de apariencia (persistentes)
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -2163,10 +2755,15 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_close_overlays(move || {
             if let Some(app) = weak.upgrade() {
                 let mut st = state.borrow_mut();
+                st.inline_filter_kind.clear();
                 st.editing_plaza = None;
+                st.editing_username = None;
+                st.editing_scale_group = None;
                 st.pending_ignore_id = None;
                 app.set_command_open(false);
                 app.set_worker_modal_open(false);
+                app.set_user_modal_open(false);
+                app.set_scale_modal_open(false);
                 app.set_audit_confirm_open(false);
                 app.set_audit_ignore_open(false);
                 app.set_table_settings_open(false);
@@ -2179,13 +2776,17 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
 
 fn main() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
+    slintplot::register!(ui);
+
     let state = Rc::new(RefCell::new(AppState::new()));
     let toast_timer = Rc::new(Timer::default());
 
     ui.set_build_label(build_label().into());
     ui.set_active_month(ACTIVE_MONTH.into());
-    ui.set_active_period_code("2026-02".into());
+    ui.set_active_period_code(ACTIVE_PERIOD.into());
     ui.set_prev_month(PREV_MONTH.into());
+    ui.set_comp_base_label(period_label_for(PREV_PERIOD).into());
+    ui.set_comp_target_label(period_label_for(ACTIVE_PERIOD).into());
     sync_all(&ui, &mut state.borrow_mut());
     wire_callbacks(&ui, &state, &toast_timer);
 
