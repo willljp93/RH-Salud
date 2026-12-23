@@ -363,15 +363,10 @@ fn sync_dashboard(ui: &AppWindow, state: &AppState) {
     ui.set_group_counts(ModelRc::new(VecModel::from(g_vals)));
 
     // 3. SlintPlot: desglose de nómina en CUP
-    let pay_labels: Vec<SharedString> = [
-        "Básico",
-        "Antigüedad",
-        "Nocturnidad",
-        "Otros pagos",
-    ]
-    .iter()
-    .map(|&s| s.into())
-    .collect();
+    let pay_labels: Vec<SharedString> = ["Básico", "Antigüedad", "Nocturnidad", "Otros pagos"]
+        .iter()
+        .map(|&s| s.into())
+        .collect();
     let pay_values: Vec<f32> = vec![
         stats.basic_total_cents as f32 / 100.0,
         stats.seniority_total_cents as f32 / 100.0,

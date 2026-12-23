@@ -2834,7 +2834,10 @@ pub fn compare_snapshots(
 ) -> (Vec<ComparisonRow>, Vec<MovementRow>, usize, usize, usize, usize) {
     let mut rows = Vec::with_capacity(ESTAMENTOS.len());
     for est in ESTAMENTOS {
-        let base_cov = base.iter().filter(|w| w.estamento == est && !w.vacant).count();
+        let base_cov = base
+            .iter()
+            .filter(|w| w.estamento == est && !w.vacant)
+            .count();
         let tgt_cov = target
             .iter()
             .filter(|w| w.estamento == est && !w.vacant)
@@ -2969,7 +2972,10 @@ pub fn compare_snapshots(
 
 /// Recalcula salarios base únicamente en el mes activo; nunca altera meses cerrados.
 pub fn recalculate_workers_from_scales(workers: &mut [WorkerRecord], scales: &[ScaleRow]) -> usize {
-    let map: HashMap<&str, i64> = scales.iter().map(|s| (s.group.as_str(), s.base_cents)).collect();
+    let map: HashMap<&str, i64> = scales
+        .iter()
+        .map(|s| (s.group.as_str(), s.base_cents))
+        .collect();
     let mut updated = 0usize;
     for w in workers.iter_mut() {
         if w.vacant || w.period != ACTIVE_PERIOD {
@@ -3134,7 +3140,11 @@ pub fn rebuild_audit_items(workers: &[WorkerRecord], prev: &[AuditItem]) -> Vec<
         let list = &ci_map[ci];
         let all_pluri = list.iter().all(|w| w.vinculo == "Pluriempleo" || w.plaza == "M-001");
         let w = list[0];
-        let rule = if all_pluri { "pluriempleo-dup" } else { "ci-duplicado" };
+        let rule = if all_pluri {
+            "pluriempleo-dup"
+        } else {
+            "ci-duplicado"
+        };
         let key = (rule.to_string(), w.plaza.clone());
         let ignored = ignored_map.contains_key(&key);
         let ignore_reason = ignored_map.get(&key).cloned().unwrap_or_default();
@@ -3737,7 +3747,13 @@ pub fn export_template_xlsx(path: &Path) -> Result<(), String> {
         sheet
             .write_string_with_format(0, c, field.excel_header, &header_fmt)
             .map_err(|e| format!("Error al escribir encabezado: {e}"))?;
-        let w = if i == 4 { 28.0 } else if i == 8 { 24.0 } else { 14.0 };
+        let w = if i == 4 {
+            28.0
+        } else if i == 8 {
+            24.0
+        } else {
+            14.0
+        };
         sheet
             .set_column_width(c, w)
             .map_err(|e| format!("Error al ajustar columna: {e}"))?;
@@ -4018,7 +4034,12 @@ fn build_workers_from_rows(
             .get(field_idx)
             .and_then(|opt| *opt)
             .and_then(|ci| row.get(ci))
-            .map(|s| s.trim().trim_matches('"').trim_start_matches('\'').to_string())
+            .map(|s| {
+                s.trim()
+                    .trim_matches('"')
+                    .trim_start_matches('\'')
+                    .to_string()
+            })
             .unwrap_or_default()
     };
 
@@ -4040,12 +4061,7 @@ fn build_workers_from_rows(
         }
         if first_upper.starts_with("ESTAMENTO:") {
             if let Some(rest) = row.first().and_then(|s| s.split(':').nth(1)) {
-                let clean = rest
-                    .split('(')
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .to_lowercase();
+                let clean = rest.split('(').next().unwrap_or("").trim().to_lowercase();
                 if let Some(&known) = ESTAMENTOS.iter().find(|e| e.to_lowercase() == clean) {
                     current_estamento = known.to_string();
                 }
@@ -4116,9 +4132,7 @@ fn build_workers_from_rows(
         } else {
             ci_raw.chars().filter(|c| c.is_ascii_digit()).collect()
         };
-        let parse_money = |idx: usize| -> i64 {
-            parse_cents(&get_cell(row, idx)).unwrap_or(0)
-        };
+        let parse_money = |idx: usize| -> i64 { parse_cents(&get_cell(row, idx)).unwrap_or(0) };
         let seniority_years = get_cell(row, 10).parse::<u16>().unwrap_or(0);
         let reported_str = get_cell(row, 22);
         let reported_total_cents = if reported_str.is_empty() {
@@ -4185,7 +4199,11 @@ fn derive_demo_from_ci(ci: &str, vacant: bool) -> (&'static str, &'static str) {
         return ("—", "—");
     }
     let sex_digit = ci.chars().nth(9).and_then(|c| c.to_digit(10)).unwrap_or(0);
-    let sex = if sex_digit.is_multiple_of(2) { "M" } else { "F" };
+    let sex = if sex_digit.is_multiple_of(2) {
+        "M"
+    } else {
+        "F"
+    };
     let yy: i32 = ci[0..2].parse().unwrap_or(85);
     let birth_year = if yy <= 26 { 2000 + yy } else { 1900 + yy };
     let age = (2026 - birth_year).max(18);
@@ -4675,8 +4693,7 @@ mod tests {
 
         let closed = build_closed_snapshots(&workers);
         assert_eq!(closed.len(), 2);
-        let (_, movs, altas, bajas, jan_c, feb_c) =
-            compare_snapshots(&closed[1].workers, &workers);
+        let (_, movs, altas, bajas, jan_c, feb_c) = compare_snapshots(&closed[1].workers, &workers);
         assert_eq!(jan_c, 43);
         assert_eq!(feb_c, 44);
         assert_eq!(altas, 2);
