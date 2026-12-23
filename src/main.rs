@@ -36,6 +36,7 @@ struct AppState {
     sort_col: SortColumn,
     sort_asc: bool,
     inline_filter_kind: String,
+    inline_filter_x: i32,
     editing_plaza: Option<String>,
     editing_username: Option<String>,
     editing_scale_group: Option<String>,
@@ -47,7 +48,12 @@ struct AppState {
     last_export_path: String,
     last_template_path: String,
     last_errors_export_path: String,
+    export_scope: i32,
+    export_month_from: String,
+    export_month_to: String,
     import_file: Option<core::ImportFileSummary>,
+    import_preview_open: bool,
+    import_errors_expanded: bool,
     import_status_text: String,
     pending_resolve_id: Option<usize>,
     pending_ignore_id: Option<usize>,
@@ -104,6 +110,7 @@ impl AppState {
             sort_col,
             sort_asc,
             inline_filter_kind: String::new(),
+            inline_filter_x: 0,
             editing_plaza: None,
             editing_username: None,
             editing_scale_group: None,
@@ -115,11 +122,13 @@ impl AppState {
             last_export_path: String::new(),
             last_template_path: String::new(),
             last_errors_export_path: String::new(),
+            export_scope: 0,
+            export_month_from: ACTIVE_PERIOD.to_string(),
+            export_month_to: ACTIVE_PERIOD.to_string(),
             import_file: None,
-            import_status_text: format!(
-                "Snapshot activo: {ACTIVE_MONTH} · 47 plazas mapeadas al esquema fijo \
-                 (sin archivo Excel cargado)."
-            ),
+            import_preview_open: false,
+            import_errors_expanded: false,
+            import_status_text: String::new(),
             pending_resolve_id: None,
             pending_ignore_id: None,
             table_settings_target: 0,
@@ -188,7 +197,7 @@ fn build_label() -> String {
         Some(label) if !label.trim().is_empty() => {
             format!("RH Salud v{version} · {}", label.trim())
         }
-        _ => format!("RH Salud v{version} · build 22 (local)"),
+        _ => format!("RH Salud v{version} · build 23 (local)"),
     }
 }
 
@@ -506,7 +515,7 @@ fn to_audit_row(a: &AuditItem, workers: &[WorkerRecord]) -> AuditRow {
 }
 
 fn sync_audit(ui: &AppWindow, state: &AppState) {
-    let rows: Vec<AuditRow> = state
+    let mut filtered: Vec<&AuditItem> = state
         .audit
         .iter()
         .filter(|a| match state.audit_filter {
@@ -523,9 +532,20 @@ fn sync_audit(ui: &AppWindow, state: &AppState) {
             state.audit_type_filter.is_empty()
                 || core::audit_kind_label(&a.rule) == state.audit_type_filter
         })
+        .collect();
+    core::sort_audit(
+        &mut filtered,
+        &state.workers,
+        state.prefs.audit_sort_col,
+        state.prefs.audit_sort_asc,
+    );
+    let rows: Vec<AuditRow> = filtered
+        .into_iter()
         .map(|a| to_audit_row(a, &state.workers))
         .collect();
     ui.set_audit_items(ModelRc::new(VecModel::from(rows)));
+    ui.set_audit_sort_col(state.prefs.audit_sort_col);
+    ui.set_audit_sort_asc(state.prefs.audit_sort_asc);
     ui.set_audit_filter(state.audit_filter);
     ui.set_audit_severity_filter(state.audit_severity_filter);
     ui.set_audit_type_filter(state.audit_type_filter.as_str().into());
@@ -638,9 +658,16 @@ fn sync_scales(ui: &AppWindow, state: &AppState) {
 }
 
 fn sync_users_and_activity(ui: &AppWindow, state: &AppState) {
-    let users: Vec<UserRow> = state
-        .users
-        .iter()
+    let mut users_ref: Vec<&UserAccount> = state.users.iter().collect();
+    core::sort_users(
+        &mut users_ref,
+        state.prefs.users_sort_col,
+        state.prefs.users_sort_asc,
+    );
+    ui.set_users_sort_col(state.prefs.users_sort_col);
+    ui.set_users_sort_asc(state.prefs.users_sort_asc);
+    let users: Vec<UserRow> = users_ref
+        .into_iter()
         .map(|u| UserRow {
             username: u.username.as_str().into(),
             display_name: u.display_name.as_str().into(),
@@ -713,6 +740,31 @@ fn sync_table_settings(ui: &AppWindow, state: &AppState) {
             .collect::<Vec<_>>(),
     )));
 
+    ui.set_audit_align(ModelRc::new(VecModel::from(
+        state
+            .prefs
+            .audit_align
+            .iter()
+            .map(|a| *a as i32)
+            .collect::<Vec<_>>(),
+    )));
+    ui.set_users_align(ModelRc::new(VecModel::from(
+        state
+            .prefs
+            .users_align
+            .iter()
+            .map(|a| *a as i32)
+            .collect::<Vec<_>>(),
+    )));
+    ui.set_mapping_align(ModelRc::new(VecModel::from(
+        state
+            .prefs
+            .mapping_align
+            .iter()
+            .map(|a| *a as i32)
+            .collect::<Vec<_>>(),
+    )));
+
     ui.set_nomina_widths(ModelRc::new(VecModel::from(
         state.prefs.nomina_widths.to_vec(),
     )));
@@ -725,12 +777,24 @@ fn sync_table_settings(ui: &AppWindow, state: &AppState) {
     ui.set_activity_widths(ModelRc::new(VecModel::from(
         state.prefs.activity_widths.to_vec(),
     )));
+    ui.set_audit_widths(ModelRc::new(VecModel::from(
+        state.prefs.audit_widths.to_vec(),
+    )));
+    ui.set_users_widths(ModelRc::new(VecModel::from(
+        state.prefs.users_widths.to_vec(),
+    )));
+    ui.set_mapping_widths(ModelRc::new(VecModel::from(
+        state.prefs.mapping_widths.to_vec(),
+    )));
 
     let target = state.table_settings_target;
     let title = match target {
         1 => "Ajustes de tabla — Comparativo",
         2 => "Ajustes de tabla — Escalas IV–XXV",
         3 => "Ajustes de tabla — Actividad",
+        4 => "Ajustes de tabla — Auditoría",
+        5 => "Ajustes de tabla — Usuarios",
+        6 => "Ajustes de tabla — Mapeo de columnas",
         _ => "Ajustes de tabla — Plantilla / Nómina",
     };
     ui.set_table_settings_target(target);
@@ -802,6 +866,63 @@ fn sync_table_settings(ui: &AppWindow, state: &AppState) {
                 })
                 .collect()
         }
+        4 => {
+            let names = ["Estado", "Plaza", "Trabajador", "Hallazgo", "Valor actual"];
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| TableSettingRow {
+                    col_index: i as i32,
+                    name: (*n).into(),
+                    align: state.prefs.audit_align[i] as i32,
+                    is_sorted: state.prefs.audit_sort_col == i as i32,
+                    sort_asc: state.prefs.audit_sort_asc,
+                    can_toggle: false,
+                    visible: true,
+                    toggle_bit: -1,
+                })
+                .collect()
+        }
+        5 => {
+            let names = ["Usuario", "Rol", "Exportar", "Estado"];
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| TableSettingRow {
+                    col_index: i as i32,
+                    name: (*n).into(),
+                    align: state.prefs.users_align[i] as i32,
+                    is_sorted: state.prefs.users_sort_col == i as i32,
+                    sort_asc: state.prefs.users_sort_asc,
+                    can_toggle: false,
+                    visible: true,
+                    toggle_bit: -1,
+                })
+                .collect()
+        }
+        6 => {
+            let names = [
+                "Encabezado Excel",
+                "Columna fija BD",
+                "Tipo",
+                "Col. detectada / función",
+                "Estado",
+            ];
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| TableSettingRow {
+                    col_index: i as i32,
+                    name: (*n).into(),
+                    align: state.prefs.mapping_align[i] as i32,
+                    is_sorted: state.prefs.mapping_sort_col == i as i32,
+                    sort_asc: state.prefs.mapping_sort_asc,
+                    can_toggle: false,
+                    visible: true,
+                    toggle_bit: -1,
+                })
+                .collect()
+        }
         _ => {
             let cols: [(&str, i32); 12] = [
                 ("Plaza", -1),
@@ -848,32 +969,112 @@ fn sync_inline_filter(ui: &AppWindow, state: &AppState) {
     let groups = ["IV–IX", "X–XIV", "XV–XIX", "XX–XXV"];
     let statuses = ["Cubiertas", "Vacantes"];
     let links = ["Plantilla", "Pluriempleo", "Contrato", "Adicionales"];
-    let (title, current, options): (&str, &str, &[&str]) = match kind {
-        "estamento" => ("Estamento", &state.filter.estamento, &ESTAMENTOS),
-        "category" => ("Categoría", &state.filter.category, &CATEGORIES),
-        "group" => ("Grupo salarial", &state.filter.group_bucket, &groups),
-        "status" => ("Estado", &state.filter.status, &statuses),
-        _ => ("Vínculo", &state.filter.vinculo, &links),
+    let error_opts = ["Solo con errores"];
+    let mission_opts = ["Solo en misión"];
+    let sev_opts = ["Solo errores", "Solo avisos"];
+    let type_opts = ["CI", "Totales", "Escala", "Vínculo"];
+    let period_opts = [
+        (OLDER_PERIOD, "Dic 2025 (cerrado)"),
+        (PREV_PERIOD, "Ene 2026 (cerrado)"),
+        (ACTIVE_PERIOD, "Feb 2026 (activo)"),
+    ];
+
+    let rows: Vec<FilterOption> = match kind {
+        "comp_base" | "comp_target" | "export_from" | "export_to" => {
+            let current = match kind {
+                "comp_base" => state.comp_base_period.as_str(),
+                "comp_target" => state.comp_target_period.as_str(),
+                "export_from" => state.export_month_from.as_str(),
+                _ => state.export_month_to.as_str(),
+            };
+            period_opts
+                .iter()
+                .map(|&(code, label)| FilterOption {
+                    label: label.into(),
+                    value: code.into(),
+                    selected: current == code,
+                })
+                .collect()
+        }
+        "audit_severity" => {
+            let mut list = vec![FilterOption {
+                label: "Todas".into(),
+                value: "0".into(),
+                selected: state.audit_severity_filter == 0,
+            }];
+            for (i, &lbl) in sev_opts.iter().enumerate() {
+                let code = (i + 1) as i32;
+                list.push(FilterOption {
+                    label: lbl.into(),
+                    value: code.to_string().into(),
+                    selected: state.audit_severity_filter == code,
+                });
+            }
+            list
+        }
+        _ => {
+            let (current, options, all_label): (&str, &[&str], &str) = match kind {
+                "estamento" => (&state.filter.estamento, &ESTAMENTOS, "Todos"),
+                "category" => (&state.filter.category, &CATEGORIES, "Todas"),
+                "group" => (&state.filter.group_bucket, &groups, "Todos"),
+                "status" => (&state.filter.status, &statuses, "Todas"),
+                "errors" => (
+                    if state.filter.only_errors {
+                        "Solo con errores"
+                    } else {
+                        ""
+                    },
+                    &error_opts,
+                    "Todas las plazas",
+                ),
+                "mission" => (
+                    if state.filter.only_mission {
+                        "Solo en misión"
+                    } else {
+                        ""
+                    },
+                    &mission_opts,
+                    "Todas las plazas",
+                ),
+                "audit_type" => (&state.audit_type_filter, &type_opts, "Todos"),
+                _ => (&state.filter.vinculo, &links, "Todos"),
+            };
+            let mut list = Vec::with_capacity(options.len() + 1);
+            list.push(FilterOption {
+                label: all_label.into(),
+                value: "".into(),
+                selected: current.is_empty(),
+            });
+            for &opt in options {
+                list.push(FilterOption {
+                    label: opt.into(),
+                    value: opt.into(),
+                    selected: current == opt,
+                });
+            }
+            list
+        }
     };
-    let mut rows = Vec::with_capacity(options.len() + 1);
-    rows.push(FilterOption {
-        label: if kind == "category" {
-            "Todas".into()
-        } else {
-            "Todos".into()
-        },
-        value: "".into(),
-        selected: current.is_empty(),
-    });
-    for &opt in options {
-        rows.push(FilterOption {
-            label: opt.into(),
-            value: opt.into(),
-            selected: current == opt,
-        });
-    }
+
+    let title = match kind {
+        "estamento" => "Filtrar: Estamento",
+        "category" => "Filtrar: Categoría",
+        "group" => "Filtrar: Grupo salarial",
+        "status" => "Filtrar: Estado",
+        "errors" => "Filtrar: Plaza / alertas",
+        "mission" => "Filtrar: Misión",
+        "audit_severity" => "Gravedad",
+        "audit_type" => "Tipo de hallazgo",
+        "comp_base" => "Mes base",
+        "comp_target" => "Comparar con",
+        "export_from" => "Mes inicial",
+        "export_to" => "Mes final",
+        _ => "Filtrar: Vínculo",
+    };
+
     ui.set_filter_menu_kind(kind.into());
     ui.set_filter_menu_title(title.into());
+    ui.set_filter_menu_x(state.inline_filter_x);
     ui.set_filter_menu_options(ModelRc::new(VecModel::from(rows)));
     ui.set_filter_menu_open(true);
 }
@@ -881,22 +1082,45 @@ fn sync_inline_filter(ui: &AppWindow, state: &AppState) {
 fn sync_import_export(ui: &AppWindow, state: &AppState) {
     let file_info = state.import_file.as_ref();
     let has_file = file_info.is_some();
-    let mapping: Vec<SchemaFieldRow> = FIXED_EXCEL_COLUMNS
+    let mut mapping: Vec<SchemaFieldRow> = FIXED_EXCEL_COLUMNS
         .iter()
         .enumerate()
         .map(|(i, f)| {
             let matched = file_info
                 .and_then(|s| s.matched_fields.get(i).copied())
                 .unwrap_or(false);
+            let detected = file_info
+                .and_then(|s| s.matched_header_names.get(i))
+                .map(String::as_str)
+                .unwrap_or("");
             SchemaFieldRow {
                 excel_header: f.excel_header.into(),
                 db_column: f.db_column.into(),
                 data_type: f.data_type.into(),
                 role: f.role.into(),
+                detected_header: detected.into(),
                 matched,
             }
         })
         .collect();
+    let m_col = state.prefs.mapping_sort_col;
+    let m_asc = state.prefs.mapping_sort_asc;
+    mapping.sort_by(|a, b| {
+        let ord = match m_col {
+            1 => a.db_column.cmp(&b.db_column),
+            2 => a.data_type.cmp(&b.data_type),
+            3 => a.detected_header.cmp(&b.detected_header),
+            4 => a.matched.cmp(&b.matched),
+            _ => a.excel_header.cmp(&b.excel_header),
+        };
+        if m_asc {
+            ord
+        } else {
+            ord.reverse()
+        }
+    });
+    ui.set_mapping_sort_col(m_col);
+    ui.set_mapping_sort_asc(m_asc);
     ui.set_import_mapping_rows(ModelRc::new(VecModel::from(mapping)));
 
     let mut errors = 0i32;
@@ -933,29 +1157,44 @@ fn sync_import_export(ui: &AppWindow, state: &AppState) {
         };
         let summary = format!(
             "{sheet_lbl} · fila encabezados {} · {size_lbl} · {} col. detectadas · \
-             {}/23 mapeadas · {} fila(s) estimada(s) ({} leída(s)) · \
-             {} error(es) y {} aviso(s) en vista previa.",
+             {}/23 mapeadas · {} fila(s) estimada(s) · {} plaza(s) leída(s).",
             info.header_row,
             info.detected_columns,
             info.matched_columns,
             info.data_rows_estimate,
-            info.parsed_workers.len(),
-            info.preview_errors,
-            info.preview_warnings
+            info.parsed_workers.len()
         );
         ui.set_import_file_name(info.file_name.as_str().into());
         ui.set_import_file_summary(summary.into());
         ui.set_import_has_file(has_file);
         ui.set_import_matched_count(info.matched_columns as i32);
         ui.set_import_can_apply(!info.parsed_workers.is_empty());
+        ui.set_import_preview_plazas(info.parsed_workers.len() as i32);
+        ui.set_import_preview_covered(info.covered_count as i32);
+        ui.set_import_preview_vacant(info.vacant_count as i32);
+        ui.set_import_preview_payroll(core::format_cents(info.total_payroll_cents).into());
+        ui.set_import_preview_detected(info.detected_columns as i32);
+        ui.set_import_preview_header_row(info.header_row as i32);
+        ui.set_import_preview_errors(info.preview_errors as i32);
+        ui.set_import_preview_warnings(info.preview_warnings as i32);
     } else {
         ui.set_import_file_name("".into());
         ui.set_import_file_summary("".into());
         ui.set_import_has_file(false);
         ui.set_import_matched_count(0);
         ui.set_import_can_apply(false);
+        ui.set_import_preview_plazas(0);
+        ui.set_import_preview_covered(0);
+        ui.set_import_preview_vacant(0);
+        ui.set_import_preview_payroll("0.00".into());
+        ui.set_import_preview_detected(0);
+        ui.set_import_preview_header_row(0);
+        ui.set_import_preview_errors(0);
+        ui.set_import_preview_warnings(0);
     }
 
+    ui.set_import_preview_open(state.import_preview_open);
+    ui.set_import_errors_expanded(state.import_errors_expanded);
     ui.set_import_errors_count(errors);
     ui.set_import_warnings_count(warnings);
     ui.set_import_error_rows(ModelRc::new(VecModel::from(err_rows)));
@@ -963,6 +1202,11 @@ fn sync_import_export(ui: &AppWindow, state: &AppState) {
     ui.set_last_export_path(state.last_export_path.as_str().into());
     ui.set_last_template_path(state.last_template_path.as_str().into());
     ui.set_last_errors_export_path(state.last_errors_export_path.as_str().into());
+    ui.set_export_scope(state.export_scope);
+    ui.set_export_month_from(state.export_month_from.as_str().into());
+    ui.set_export_month_to(state.export_month_to.as_str().into());
+    ui.set_export_month_from_label(period_label_for(&state.export_month_from).into());
+    ui.set_export_month_to_label(period_label_for(&state.export_month_to).into());
 }
 
 fn sync_commands(ui: &AppWindow, state: &AppState, raw_query: &str) {
@@ -1063,6 +1307,35 @@ fn period_label_for(code: &str) -> &'static str {
     }
 }
 
+fn period_order(code: &str) -> usize {
+    match code {
+        OLDER_PERIOD => 0,
+        PREV_PERIOD => 1,
+        _ => 2,
+    }
+}
+
+fn route_page_target(st: &mut AppState, app: &AppWindow, page: NavPage) {
+    match page {
+        NavPage::Escalas => {
+            st.active_page = NavPage::Usuarios;
+            st.admin_tab = 1;
+            app.set_admin_tab(1);
+            app.set_active_page(NavPage::Usuarios as i32);
+        }
+        NavPage::ImportarExportar => {
+            st.active_page = NavPage::Usuarios;
+            st.admin_tab = 2;
+            app.set_admin_tab(2);
+            app.set_active_page(NavPage::Usuarios as i32);
+        }
+        other => {
+            st.active_page = other;
+            app.set_active_page(other as i32);
+        }
+    }
+}
+
 fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &Rc<Timer>) {
     // Login manual
     {
@@ -1142,6 +1415,8 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             st.editing_plaza = None;
             st.editing_username = None;
             st.editing_scale_group = None;
+            st.import_preview_open = false;
+            app.set_import_preview_open(false);
             app.set_command_open(false);
             app.set_worker_modal_open(false);
             app.set_user_modal_open(false);
@@ -1160,7 +1435,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
-    // Navegación con control estricto de permisos
+    // Navegación con control estricto de permisos (Escalas e Importar/Exportar en Administración)
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -1179,10 +1454,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 );
                 return;
             }
-            st.active_page = page;
             st.inline_filter_kind.clear();
             app.set_filter_menu_open(false);
-            app.set_active_page(page as i32);
+            route_page_target(&mut st, &app, page);
         });
     }
 
@@ -1289,13 +1563,14 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
-        ui.on_open_filter_menu(move |kind: SharedString| {
+        ui.on_open_filter_menu(move |kind: SharedString, x_px: i32| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
             if st.inline_filter_kind == kind.as_str() {
                 st.inline_filter_kind.clear();
             } else {
                 st.inline_filter_kind = kind.to_string();
+                st.inline_filter_x = x_px.max(0);
             }
             sync_inline_filter(&app, &st);
         });
@@ -1314,6 +1589,46 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 "group" => st.filter.group_bucket = val,
                 "status" => st.filter.status = val,
                 "vinculo" => st.filter.vinculo = val,
+                "errors" => st.filter.only_errors = !val.is_empty(),
+                "mission" => st.filter.only_mission = !val.is_empty(),
+                "audit_severity" => {
+                    st.audit_severity_filter = val.parse().unwrap_or(0);
+                    sync_audit(&app, &st);
+                }
+                "audit_type" => {
+                    st.audit_type_filter = val;
+                    sync_audit(&app, &st);
+                }
+                "comp_base" => {
+                    if val == OLDER_PERIOD || val == PREV_PERIOD || val == ACTIVE_PERIOD {
+                        st.comp_base_period = val;
+                        sync_comparison(&app, &st);
+                    }
+                }
+                "comp_target" => {
+                    if val == OLDER_PERIOD || val == PREV_PERIOD || val == ACTIVE_PERIOD {
+                        st.comp_target_period = val;
+                        sync_comparison(&app, &st);
+                    }
+                }
+                "export_from" => {
+                    if val == OLDER_PERIOD || val == PREV_PERIOD || val == ACTIVE_PERIOD {
+                        st.export_month_from = val;
+                        if period_order(&st.export_month_from) > period_order(&st.export_month_to) {
+                            st.export_month_to = st.export_month_from.clone();
+                        }
+                        sync_import_export(&app, &st);
+                    }
+                }
+                "export_to" => {
+                    if val == OLDER_PERIOD || val == PREV_PERIOD || val == ACTIVE_PERIOD {
+                        st.export_month_to = val;
+                        if period_order(&st.export_month_to) < period_order(&st.export_month_from) {
+                            st.export_month_from = st.export_month_to.clone();
+                        }
+                        sync_import_export(&app, &st);
+                    }
+                }
                 _ => {}
             }
             st.inline_filter_kind.clear();
@@ -1426,6 +1741,63 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
+        ui.on_sort_audit_by(move |col_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let c = col_idx.clamp(0, 4);
+            if st.prefs.audit_sort_col == c {
+                st.prefs.audit_sort_asc = !st.prefs.audit_sort_asc;
+            } else {
+                st.prefs.audit_sort_col = c;
+                st.prefs.audit_sort_asc = true;
+            }
+            let _ = core::save_preferences(&st.prefs);
+            sync_audit(&app, &st);
+            sync_table_settings(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_sort_users_by(move |col_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let c = col_idx.clamp(0, 3);
+            if st.prefs.users_sort_col == c {
+                st.prefs.users_sort_asc = !st.prefs.users_sort_asc;
+            } else {
+                st.prefs.users_sort_col = c;
+                st.prefs.users_sort_asc = true;
+            }
+            let _ = core::save_preferences(&st.prefs);
+            sync_users_and_activity(&app, &st);
+            sync_table_settings(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_sort_mapping_by(move |col_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let c = col_idx.clamp(0, 4);
+            if st.prefs.mapping_sort_col == c {
+                st.prefs.mapping_sort_asc = !st.prefs.mapping_sort_asc;
+            } else {
+                st.prefs.mapping_sort_col = c;
+                st.prefs.mapping_sort_asc = true;
+            }
+            let _ = core::save_preferences(&st.prefs);
+            sync_import_export(&app, &st);
+            sync_table_settings(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
         ui.on_set_col_width(move |table_idx, col_idx, width_px| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
@@ -1445,6 +1817,21 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 3 => {
                     if ci < st.prefs.activity_widths.len() {
                         st.prefs.activity_widths[ci] = w;
+                    }
+                }
+                4 => {
+                    if ci < st.prefs.audit_widths.len() {
+                        st.prefs.audit_widths[ci] = w;
+                    }
+                }
+                5 => {
+                    if ci < st.prefs.users_widths.len() {
+                        st.prefs.users_widths[ci] = w;
+                    }
+                }
+                6 => {
+                    if ci < st.prefs.mapping_widths.len() {
+                        st.prefs.mapping_widths[ci] = w;
                     }
                 }
                 _ => {
@@ -1494,7 +1881,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_open_table_settings(move |table_idx| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            st.table_settings_target = table_idx.clamp(0, 3);
+            st.table_settings_target = table_idx.clamp(0, 6);
             sync_table_settings(&app, &st);
             app.set_table_settings_open(true);
         });
@@ -1522,6 +1909,21 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 3 => {
                     if ci < st.prefs.activity_align.len() {
                         st.prefs.activity_align[ci] = align;
+                    }
+                }
+                4 => {
+                    if ci < st.prefs.audit_align.len() {
+                        st.prefs.audit_align[ci] = align;
+                    }
+                }
+                5 => {
+                    if ci < st.prefs.users_align.len() {
+                        st.prefs.users_align[ci] = align;
+                    }
+                }
+                6 => {
+                    if ci < st.prefs.mapping_align.len() {
+                        st.prefs.mapping_align[ci] = align;
                     }
                 }
                 _ => {
@@ -1563,9 +1965,11 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             }
             let _ = core::save_preferences(&st.prefs);
             sync_workers(&app, &st);
+            sync_audit(&app, &st);
             sync_comparison(&app, &st);
             sync_scales(&app, &st);
             sync_users_and_activity(&app, &st);
+            sync_import_export(&app, &st);
             sync_table_settings(&app, &st);
             show_toast(&app, &timer, "Ajustes de tabla restaurados por defecto.", 1);
         });
@@ -2114,7 +2518,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
-    // Administración: pestañas, usuarios CRUD y escalas salariales editables
+    // Administración: pestañas (Usuarios, Escalas IV–XXV, Importar/Exportar, Esquema fijo)
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -2124,7 +2528,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             if !st.is_admin() {
                 return;
             }
-            st.admin_tab = tab.clamp(0, 2);
+            st.inline_filter_kind.clear();
+            app.set_filter_menu_open(false);
+            st.admin_tab = tab.clamp(0, 3);
             app.set_admin_tab(st.admin_tab);
         });
     }
@@ -2419,17 +2825,81 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
-    // Exportación real .xlsx con rust_xlsxwriter y diálogo nativo
+    // Exportación real .xlsx con rust_xlsxwriter (mes concreto, rango o todo el año por pestañas)
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_set_export_scope(move |scope| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.export_scope = scope.clamp(0, 2);
+            st.inline_filter_kind.clear();
+            app.set_filter_menu_open(false);
+            sync_import_export(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_clear_export_banner(move |kind| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            match kind {
+                0 => st.last_export_path.clear(),
+                1 => st.last_template_path.clear(),
+                2 => st.last_errors_export_path.clear(),
+                _ => st.import_status_text.clear(),
+            }
+            sync_import_export(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_toggle_import_errors(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.import_errors_expanded = !st.import_errors_expanded;
+            app.set_import_errors_expanded(st.import_errors_expanded);
+        });
+    }
+
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
         let timer = Rc::clone(toast_timer);
         ui.on_export_demo_clicked(move || {
             let Some(app) = weak.upgrade() else { return };
-            let (allowed, workers_snapshot) = {
+            let (allowed, sheets, default_name) = {
                 let st = state.borrow();
                 let ok = st.current_user().is_some_and(core::can_user_export);
-                (ok, st.workers.clone())
+                let all_codes = [OLDER_PERIOD, PREV_PERIOD, ACTIVE_PERIOD];
+                let chosen: Vec<&str> = match st.export_scope {
+                    1 => {
+                        let a = period_order(&st.export_month_from);
+                        let b = period_order(&st.export_month_to);
+                        let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+                        all_codes[lo..=hi].to_vec()
+                    }
+                    2 => all_codes.to_vec(),
+                    _ => vec![st.export_month_from.as_str()],
+                };
+                let mut collected: Vec<(String, Vec<WorkerRecord>)> = Vec::new();
+                for code in &chosen {
+                    let (lbl, ws) = st.snapshot_for(code);
+                    collected.push((lbl, ws.to_vec()));
+                }
+                let fname = match st.export_scope {
+                    1 => format!(
+                        "RH-Salud-{}_a_{}.xlsx",
+                        st.export_month_from, st.export_month_to
+                    ),
+                    2 => "RH-Salud-Historico-completo.xlsx".to_string(),
+                    _ => format!("RH-Salud-{}.xlsx", st.export_month_from),
+                };
+                (ok, collected, fname)
             };
             if !allowed {
                 show_toast(
@@ -2441,21 +2911,33 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 return;
             }
             let Some(path) = core::save_export_file_dialog(
-                "RH-Salud-Febrero-2026.xlsx",
+                &default_name,
                 "Exportar nómina como Excel (.xlsx)",
             ) else {
                 show_toast(&app, &timer, "Exportación cancelada.", 1);
                 return;
             };
-            match core::export_workers_to_path(&path, &workers_snapshot) {
+            let refs: Vec<(&str, &[WorkerRecord])> = sheets
+                .iter()
+                .map(|(name, ws)| (name.as_str(), ws.as_slice()))
+                .collect();
+            let tab_count = refs.len();
+            match core::export_months_to_path(&path, &refs) {
                 Ok(()) => {
                     let path_str = path.display().to_string();
                     let mut st = state.borrow_mut();
                     st.last_export_path = path_str.clone();
-                    st.log_activity("Nómina exportada en Excel (.xlsx) con formato original.");
+                    st.log_activity(format!(
+                        "Nómina exportada en Excel (.xlsx): {tab_count} pestaña(s)."
+                    ));
                     app.set_last_export_path(path_str.as_str().into());
                     sync_users_and_activity(&app, &st);
-                    show_toast(&app, &timer, &format!("Archivo guardado: {path_str}"), 4);
+                    show_toast(
+                        &app,
+                        &timer,
+                        &format!("Excel guardado ({tab_count} pestaña(s)): {path_str}"),
+                        4,
+                    );
                 }
                 Err(err) => show_toast(&app, &timer, &err, 2),
             }
@@ -2535,7 +3017,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
-    // Importación real con calamine (Excel .xlsx/.xls/.ods y CSV/TSV)
+    // Importación real con calamine (Excel .xlsx/.xls/.ods y CSV/TSV) + vista previa obligatoria
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
@@ -2554,20 +3036,25 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 Ok(info) => {
                     let fname = info.file_name.clone();
                     let rows_cnt = info.parsed_workers.len();
-                    let matched = info.matched_columns;
+                    let cov = info.covered_count;
+                    let vac = info.vacant_count;
+                    let payroll = core::format_cents(info.total_payroll_cents);
                     let mut st = state.borrow_mut();
                     st.import_status_text = format!(
-                        "Vista previa lista: {fname} · {matched}/23 columnas mapeadas · \
-                         {rows_cnt} fila(s) leída(s). Pulsa «Aplicar importación» para cargar."
+                        "Vista previa: {fname} · {rows_cnt} plazas ({cov} cub., {vac} vac.) · \
+                         Nómina {payroll} CUP."
                     );
+                    st.import_errors_expanded =
+                        info.preview_errors > 0 || info.preview_warnings > 0;
                     st.import_file = Some(info);
+                    st.import_preview_open = true;
                     st.log_activity(format!("Excel leído para vista previa: {fname}."));
                     sync_import_export(&app, &st);
                     sync_users_and_activity(&app, &st);
                     show_toast(
                         &app,
                         &timer,
-                        &format!("{fname}: {rows_cnt} filas listas para aplicar."),
+                        &format!("{fname}: {rows_cnt} plazas ({cov} cubiertas) listas."),
                         4,
                     );
                 }
@@ -2583,10 +3070,8 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
             st.import_file = None;
-            st.import_status_text = format!(
-                "Snapshot activo: {ACTIVE_MONTH} · {} plazas cargadas.",
-                st.workers.len()
-            );
+            st.import_preview_open = false;
+            st.import_status_text.clear();
             sync_import_export(&app, &st);
         });
     }
@@ -2611,14 +3096,19 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 return;
             }
             let count = info.parsed_workers.len();
+            let cov = info.covered_count;
+            let vac = info.vacant_count;
+            let payroll = core::format_cents(info.total_payroll_cents);
             let fname = info.file_name;
             st.workers = info.parsed_workers;
+            st.import_preview_open = false;
             let next_audit = core::rebuild_audit_items(&st.workers, &[]);
             let open_alerts = next_audit.iter().filter(|a| a.is_open()).count();
+            st.import_errors_expanded = open_alerts > 0;
             st.audit = next_audit;
             let msg = format!(
-                "Importación aplicada desde {fname}: {count} plaza(s) cargadas · \
-                 {open_alerts} alerta(s) en Auditoría."
+                "Importado {fname}: {count} plazas ({cov} cub., {vac} vac.) · \
+                 Nómina {payroll} CUP · {open_alerts} alerta(s)."
             );
             st.import_status_text = msg.clone();
             st.log_activity(format!("Importación aplicada: {fname} ({count} plazas)."));
@@ -2742,8 +3232,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 st.filter.clear();
                 st.filter.query = query.to_string();
             }
-            st.active_page = page;
-            app.set_active_page(page as i32);
+            route_page_target(&mut st, &app, page);
             sync_workers(&app, &st);
         });
     }
@@ -2768,6 +3257,8 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 st.editing_username = None;
                 st.editing_scale_group = None;
                 st.pending_ignore_id = None;
+                st.import_preview_open = false;
+                app.set_import_preview_open(false);
                 app.set_command_open(false);
                 app.set_worker_modal_open(false);
                 app.set_user_modal_open(false);
