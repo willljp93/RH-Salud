@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const ACTIVE_MONTH: &str = "Febrero 2026";
 pub const PREV_MONTH: &str = "Enero 2026";
@@ -2847,24 +2847,377 @@ pub fn build_demo_export_tsv(workers: &[WorkerRecord]) -> String {
     out
 }
 
-pub fn write_demo_export(workers: &[WorkerRecord]) -> Result<PathBuf, String> {
-    let dir = app_data_dir().join("exportaciones");
-    fs::create_dir_all(&dir)
-        .map_err(|e| format!("No se pudo crear la carpeta de exportación: {e}"))?;
-    let path = dir.join("RH-Salud-Febrero-2026-demo.xls.tsv");
-    fs::write(&path, build_demo_export_tsv(workers))
-        .map_err(|e| format!("No se pudo escribir el archivo de exportación: {e}"))?;
-    Ok(path)
+pub fn audit_error_mapping(rule: &str) -> (&'static str, &'static str) {
+    match rule {
+        "total-vacio" | "suma-no-cuadra" => ("Total a cobrar", "total_a_cobrar_cents"),
+        "ci-sin-cero" | "ci-duplicado" => ("CI", "ci"),
+        "grupo-invalido" => ("Grupo salarial", "grupo_salarial"),
+        _ => ("Vínculo / Misión", "vinculo"),
+    }
 }
 
-pub fn write_clean_template() -> Result<PathBuf, String> {
-    let dir = app_data_dir().join("exportaciones");
-    fs::create_dir_all(&dir)
-        .map_err(|e| format!("No se pudo crear la carpeta de exportación: {e}"))?;
-    let path = dir.join("RH-Salud-plantilla-limpia.xls.tsv");
-    fs::write(&path, build_clean_template_tsv())
-        .map_err(|e| format!("No se pudo escribir la plantilla limpia: {e}"))?;
-    Ok(path)
+fn csv_escape(value: &str) -> String {
+    if value.contains([',', '"', '\n', '\r', ';']) {
+        let escaped = value.replace('"', "\"\"");
+        format!("\"{escaped}\"")
+    } else {
+        value.to_string()
+    }
+}
+
+fn is_csv_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("csv"))
+}
+
+pub fn build_clean_template_csv() -> String {
+    let mut out = String::from('\u{feff}');
+    let headers: Vec<String> = FIXED_EXCEL_COLUMNS
+        .iter()
+        .map(|f| csv_escape(f.excel_header))
+        .collect();
+    out.push_str(&headers.join(","));
+    out.push('\n');
+    out
+}
+
+pub fn build_demo_export_csv(workers: &[WorkerRecord]) -> String {
+    let mut out = build_clean_template_csv();
+    for w in workers {
+        let reported = w
+            .reported_total_cents
+            .map_or_else(|| format_cents(w.total_cents()), format_cents);
+        let link = if w.in_mission {
+            format!("{} / Misión", w.vinculo)
+        } else {
+            w.vinculo.clone()
+        };
+        let fields = [
+            w.period.clone(),
+            w.plaza.clone(),
+            w.estamento.clone(),
+            link,
+            w.full_name.clone(),
+            w.category.clone(),
+            w.salary_group.clone(),
+            format!("'{}", w.ci),
+            w.cargo.clone(),
+            format_cents(w.basic_cents),
+            w.seniority_years.to_string(),
+            format_cents(w.seniority_cents),
+            format_cents(w.special_conditions_cents),
+            format_cents(w.sium_cents),
+            format_cents(w.maestria_cents),
+            format_cents(w.teaching_cat_cents),
+            format_cents(w.as_doc_cents),
+            format_cents(w.hospitalized_patients_cents),
+            format_cents(w.c_espc_cents),
+            format_cents(w.g_elec_cents),
+            format_cents(w.ptes_hosp_cents),
+            format_cents(w.guayabo_cents),
+            reported,
+        ];
+        let escaped: Vec<String> = fields.iter().map(|v| csv_escape(v)).collect();
+        out.push_str(&escaped.join(","));
+        out.push('\n');
+    }
+    out
+}
+
+pub fn build_errors_export_tsv(audit: &[AuditItem]) -> String {
+    let mut out = String::from(
+        "Plaza\tTrabajador\tSeveridad\tRegla\tColumna Excel\tColumna fija BD\t\
+         Valor actual\tSugerencia\tDetalle\n",
+    );
+    for a in audit.iter().filter(|item| item.is_open()) {
+        let (col_name, db_col) = audit_error_mapping(&a.rule);
+        let row = [
+            a.plaza.as_str(),
+            a.worker_name.as_str(),
+            a.severity.label(),
+            a.rule.as_str(),
+            col_name,
+            db_col,
+            a.actual_value.as_str(),
+            a.suggested_value.as_str(),
+            a.message.as_str(),
+        ];
+        out.push_str(&row.join("\t"));
+        out.push('\n');
+    }
+    out
+}
+
+pub fn build_errors_export_csv(audit: &[AuditItem]) -> String {
+    let mut out = String::from(
+        "\u{feff}Plaza,Trabajador,Severidad,Regla,Columna Excel,Columna fija BD,\
+         Valor actual,Sugerencia,Detalle\n",
+    );
+    for a in audit.iter().filter(|item| item.is_open()) {
+        let (col_name, db_col) = audit_error_mapping(&a.rule);
+        let row = [
+            csv_escape(&a.plaza),
+            csv_escape(&a.worker_name),
+            csv_escape(a.severity.label()),
+            csv_escape(&a.rule),
+            csv_escape(col_name),
+            csv_escape(db_col),
+            csv_escape(&a.actual_value),
+            csv_escape(&a.suggested_value),
+            csv_escape(&a.message),
+        ];
+        out.push_str(&row.join(","));
+        out.push('\n');
+    }
+    out
+}
+
+fn write_export_file(path: &Path, content: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("No se pudo crear la carpeta destino: {e}"))?;
+    }
+    fs::write(path, content).map_err(|e| format!("No se pudo escribir el archivo: {e}"))
+}
+
+pub fn export_workers_to_path(path: &Path, workers: &[WorkerRecord]) -> Result<(), String> {
+    let content = if is_csv_path(path) {
+        build_demo_export_csv(workers)
+    } else {
+        build_demo_export_tsv(workers)
+    };
+    write_export_file(path, &content)
+}
+
+pub fn export_template_to_path(path: &Path) -> Result<(), String> {
+    let content = if is_csv_path(path) {
+        build_clean_template_csv()
+    } else {
+        build_clean_template_tsv()
+    };
+    write_export_file(path, &content)
+}
+
+pub fn export_errors_to_path(path: &Path, audit: &[AuditItem]) -> Result<(), String> {
+    let content = if is_csv_path(path) {
+        build_errors_export_csv(audit)
+    } else {
+        build_errors_export_tsv(audit)
+    };
+    write_export_file(path, &content)
+}
+
+#[derive(Debug, Clone)]
+pub struct ImportFileSummary {
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub detected_columns: usize,
+    pub matched_columns: usize,
+    pub data_rows_estimate: usize,
+    pub is_binary_excel: bool,
+    pub matched_fields: Vec<bool>,
+}
+
+pub fn format_file_size(bytes: u64) -> String {
+    if bytes >= 1_048_576 {
+        let tenths = (bytes * 10 + 524_288) / 1_048_576;
+        format!("{}.{} MB", tenths / 10, tenths % 10)
+    } else if bytes >= 1024 {
+        let kb = (bytes + 512) / 1024;
+        format!("{kb} KB")
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+fn normalize_header_token(raw: &str) -> String {
+    let cleaned = raw.trim().trim_start_matches('\u{feff}').trim_matches('"');
+    let mut out = String::with_capacity(cleaned.len());
+    for ch in cleaned.chars() {
+        let mapped = match ch {
+            'á' | 'Á' | 'à' | 'À' => 'a',
+            'é' | 'É' | 'è' | 'È' => 'e',
+            'í' | 'Í' | 'ì' | 'Ì' => 'i',
+            'ó' | 'Ó' | 'ò' | 'Ò' => 'o',
+            'ú' | 'Ú' | 'ü' | 'Ü' => 'u',
+            'ñ' | 'Ñ' => 'n',
+            c if c.is_ascii_alphanumeric() => c.to_ascii_lowercase(),
+            _ => ' ',
+        };
+        if mapped != ' ' || !out.ends_with(' ') {
+            out.push(mapped);
+        }
+    }
+    out.trim().to_string()
+}
+
+fn field_matches_header(field: &FixedSchemaField, token: &str) -> bool {
+    if token.is_empty() {
+        return false;
+    }
+    let h = normalize_header_token(field.excel_header);
+    let c = normalize_header_token(field.db_column);
+    token == h
+        || token == c
+        || (field.db_column == "nombre_apellidos" && token.contains("nombre"))
+        || (field.db_column == "categoria" && (token == "cat" || token.starts_with("categor")))
+        || (field.db_column == "grupo_salarial" && token.contains("grupo"))
+        || (field.db_column == "ci" && (token == "ci" || token.contains("carnet")))
+        || (field.db_column == "cargo_actual" && token.contains("cargo"))
+        || (field.db_column == "salario_escala_cents" && token.contains("salario"))
+        || (field.db_column == "cond_laborales_especiales_cents" && token.contains("espec"))
+        || (field.db_column == "antiguedad_anios" && token.contains("anos"))
+        || (field.db_column == "antiguedad_cents"
+            && token.contains("antig")
+            && !token.contains("anos"))
+        || (field.db_column == "total_a_cobrar_cents" && token.contains("total"))
+}
+
+pub fn match_headers_to_fixed_schema(headers: &[String]) -> Vec<bool> {
+    let tokens: Vec<String> = headers.iter().map(|h| normalize_header_token(h)).collect();
+    FIXED_EXCEL_COLUMNS
+        .iter()
+        .map(|f| tokens.iter().any(|t| field_matches_header(f, t)))
+        .collect()
+}
+
+pub fn inspect_import_file(path: &Path) -> Result<ImportFileSummary, String> {
+    let meta = fs::metadata(path).map_err(|e| format!("No se pudo leer el archivo: {e}"))?;
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("archivo")
+        .to_string();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let is_binary_excel = matches!(ext.as_str(), "xlsx" | "xls" | "xlsm" | "xlsb");
+
+    if is_binary_excel {
+        return Ok(ImportFileSummary {
+            file_name,
+            size_bytes: meta.len(),
+            detected_columns: 0,
+            matched_columns: 0,
+            data_rows_estimate: 0,
+            is_binary_excel: true,
+            matched_fields: vec![false; FIXED_EXCEL_COLUMNS.len()],
+        });
+    }
+
+    let bytes = fs::read(path).map_err(|e| format!("No se pudo abrir el archivo: {e}"))?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+    let header_line = lines.next().unwrap_or("");
+    let sep = if header_line.contains('\t') {
+        '\t'
+    } else if header_line.contains(';') {
+        ';'
+    } else {
+        ','
+    };
+    let headers: Vec<String> = header_line
+        .split(sep)
+        .map(|s| s.trim().trim_matches('"').to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let matched_fields = match_headers_to_fixed_schema(&headers);
+    let matched_columns = matched_fields.iter().filter(|&&m| m).count();
+    let data_rows_estimate = lines.count();
+
+    Ok(ImportFileSummary {
+        file_name,
+        size_bytes: meta.len(),
+        detected_columns: headers.len(),
+        matched_columns,
+        data_rows_estimate,
+        is_binary_excel: false,
+        matched_fields,
+    })
+}
+
+/// Abre el diálogo nativo de guardar archivo en Windows sin añadir dependencias externas.
+#[cfg(windows)]
+pub fn save_export_file_dialog(default_name: &str, title: &str) -> Option<PathBuf> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = concat!(
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ",
+        "Add-Type -AssemblyName System.Windows.Forms; ",
+        "$owner = New-Object System.Windows.Forms.Form; ",
+        "$owner.TopMost = $true; ",
+        "$dlg = New-Object System.Windows.Forms.SaveFileDialog; ",
+        "$dlg.Title = $env:RH_DLG_TITLE; ",
+        "$dlg.FileName = $env:RH_DLG_NAME; ",
+        "$dlg.Filter = 'CSV para Excel (*.csv)|*.csv|Valores tabulados (*.tsv)|*.tsv|",
+        "Todos los archivos (*.*)|*.*'; ",
+        "$dlg.DefaultExt = 'csv'; ",
+        "$dlg.AddExtension = $true; ",
+        "if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { ",
+        "Write-Output $dlg.FileName }",
+    );
+    let output = Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", script])
+        .env("RH_DLG_TITLE", title)
+        .env("RH_DLG_NAME", default_name)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if output.status.success() && !path.is_empty() {
+        Some(PathBuf::from(path))
+    } else {
+        None
+    }
+}
+
+#[cfg(not(windows))]
+pub fn save_export_file_dialog(_default_name: &str, _title: &str) -> Option<PathBuf> {
+    None
+}
+
+/// Abre el diálogo nativo de abrir archivo Excel/CSV en Windows sin añadir dependencias externas.
+#[cfg(windows)]
+pub fn pick_import_file_dialog(title: &str) -> Option<PathBuf> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = concat!(
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ",
+        "Add-Type -AssemblyName System.Windows.Forms; ",
+        "$owner = New-Object System.Windows.Forms.Form; ",
+        "$owner.TopMost = $true; ",
+        "$dlg = New-Object System.Windows.Forms.OpenFileDialog; ",
+        "$dlg.Title = $env:RH_DLG_TITLE; ",
+        "$dlg.Filter = 'Hojas de cálculo (*.xlsx;*.xls;*.xlsm;*.csv;*.tsv)|",
+        "*.xlsx;*.xls;*.xlsm;*.csv;*.tsv|Excel (*.xlsx;*.xls;*.xlsm)|*.xlsx;*.xls;*.xlsm|",
+        "CSV/TSV (*.csv;*.tsv)|*.csv;*.tsv|Todos los archivos (*.*)|*.*'; ",
+        "if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { ",
+        "Write-Output $dlg.FileName }",
+    );
+    let output = Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", script])
+        .env("RH_DLG_TITLE", title)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if output.status.success() && !path.is_empty() {
+        Some(PathBuf::from(path))
+    } else {
+        None
+    }
+}
+
+#[cfg(not(windows))]
+pub fn pick_import_file_dialog(_title: &str) -> Option<PathBuf> {
+    None
 }
 
 #[cfg(test)]
@@ -3137,5 +3490,31 @@ mod tests {
         assert!(refs[0].category <= refs[1].category);
         sort_workers(&mut refs, SortColumn::Cargo, true);
         assert!(refs[0].cargo.to_lowercase() <= refs[1].cargo.to_lowercase());
+    }
+
+    #[test]
+    fn csv_export_and_header_mapping() {
+        let workers = demo_workers();
+        let audit = demo_audit_items(&workers);
+        let csv = build_demo_export_csv(&workers);
+        assert!(csv.starts_with('\u{feff}'));
+        assert_eq!(csv.lines().count(), 48);
+
+        let err_csv = build_errors_export_csv(&audit);
+        assert_eq!(err_csv.lines().count(), 9);
+        let err_tsv = build_errors_export_tsv(&audit);
+        assert_eq!(err_tsv.lines().count(), 9);
+
+        let sample_headers = vec![
+            "Nombre y apellidos".to_string(),
+            "Cat".to_string(),
+            "CI".to_string(),
+            "Grupo salarial".to_string(),
+            "Total a cobrar".to_string(),
+        ];
+        let matched = match_headers_to_fixed_schema(&sample_headers);
+        assert_eq!(matched.len(), FIXED_EXCEL_COLUMNS.len());
+        assert_eq!(matched.iter().filter(|&&m| m).count(), 5);
+        assert_eq!(format_file_size(2048), "2 KB");
     }
 }

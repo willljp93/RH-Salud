@@ -36,6 +36,8 @@ struct AppState {
     last_dark_state: bool,
     last_export_path: String,
     last_template_path: String,
+    last_errors_export_path: String,
+    import_file: Option<core::ImportFileSummary>,
     import_status_text: String,
     pending_resolve_id: Option<usize>,
     pending_ignore_id: Option<usize>,
@@ -91,6 +93,8 @@ impl AppState {
             last_dark_state: false,
             last_export_path: String::new(),
             last_template_path: String::new(),
+            last_errors_export_path: String::new(),
+            import_file: None,
             import_status_text: format!(
                 "Snapshot activo: {ACTIVE_MONTH} · 47 plazas mapeadas al esquema fijo \
                  (sin archivo Excel cargado)."
@@ -172,23 +176,12 @@ fn pct_label(part: i64, total: i64) -> String {
     format!("{}.{} %", tenths / 10, tenths % 10)
 }
 
-fn cycle_option(current: &str, options: &[&str]) -> String {
-    if current.is_empty() {
-        return options.first().copied().unwrap_or("").to_string();
-    }
-    let idx = options.iter().position(|&opt| opt == current);
-    match idx {
-        Some(i) if i + 1 < options.len() => options[i + 1].to_string(),
-        _ => String::new(),
-    }
-}
-
 fn show_toast(ui: &AppWindow, toast_timer: &Timer, message: &str, tone: i32) {
     ui.set_toast_message(message.into());
     ui.set_toast_tone(tone);
     ui.set_toast_visible(true);
     let weak = ui.as_weak();
-    toast_timer.start(TimerMode::SingleShot, Duration::from_secs(4), move || {
+    toast_timer.start(TimerMode::SingleShot, Duration::from_secs(3), move || {
         if let Some(app) = weak.upgrade() {
             app.set_toast_visible(false);
         }
@@ -792,14 +785,57 @@ fn sync_table_settings(ui: &AppWindow, state: &AppState) {
     ui.set_table_settings_rows(ModelRc::new(VecModel::from(rows)));
 }
 
+fn sync_filter_menu(ui: &AppWindow, state: &AppState, kind: &str) {
+    let groups = ["IV–IX", "X–XIV", "XV–XIX", "XX–XXV"];
+    let statuses = ["Cubiertas", "Vacantes"];
+    let links = ["Plantilla", "Pluriempleo", "Contrato", "Adicionales"];
+    let (title, current, options): (&str, &str, &[&str]) = match kind {
+        "estamento" => ("Filtrar por estamento", &state.filter.estamento, &ESTAMENTOS),
+        "category" => ("Filtrar por categoría", &state.filter.category, &CATEGORIES),
+        "group" => ("Filtrar por grupo salarial", &state.filter.group_bucket, &groups),
+        "status" => ("Filtrar por estado", &state.filter.status, &statuses),
+        _ => ("Filtrar por vínculo", &state.filter.vinculo, &links),
+    };
+    let mut rows = Vec::with_capacity(options.len() + 1);
+    rows.push(FilterOption {
+        label: if kind == "category" {
+            "Todas las categorías".into()
+        } else {
+            "Todos".into()
+        },
+        value: "".into(),
+        selected: current.is_empty(),
+    });
+    for &opt in options {
+        rows.push(FilterOption {
+            label: opt.into(),
+            value: opt.into(),
+            selected: current == opt,
+        });
+    }
+    ui.set_filter_menu_kind(kind.into());
+    ui.set_filter_menu_title(title.into());
+    ui.set_filter_menu_options(ModelRc::new(VecModel::from(rows)));
+    ui.set_filter_menu_open(true);
+}
+
 fn sync_import_export(ui: &AppWindow, state: &AppState) {
+    let file_info = state.import_file.as_ref();
+    let has_file = file_info.is_some();
     let mapping: Vec<SchemaFieldRow> = FIXED_EXCEL_COLUMNS
         .iter()
-        .map(|f| SchemaFieldRow {
-            excel_header: f.excel_header.into(),
-            db_column: f.db_column.into(),
-            data_type: f.data_type.into(),
-            role: f.role.into(),
+        .enumerate()
+        .map(|(i, f)| {
+            let matched = file_info
+                .and_then(|s| s.matched_fields.get(i).copied())
+                .unwrap_or(false);
+            SchemaFieldRow {
+                excel_header: f.excel_header.into(),
+                db_column: f.db_column.into(),
+                data_type: f.data_type.into(),
+                role: f.role.into(),
+                matched,
+            }
         })
         .collect();
     ui.set_import_mapping_rows(ModelRc::new(VecModel::from(mapping)));
@@ -817,12 +853,7 @@ fn sync_import_export(ui: &AppWindow, state: &AppState) {
             } else {
                 warnings += 1;
             }
-            let (col_name, target) = match a.rule.as_str() {
-                "total-vacio" | "suma-no-cuadra" => ("Total a cobrar", "total_a_cobrar_cents"),
-                "ci-sin-cero" | "ci-duplicado" => ("CI", "ci"),
-                "grupo-invalido" => ("Grupo salarial", "grupo_salarial"),
-                _ => ("Vínculo / Misión", "vinculo"),
-            };
+            let (col_name, target) = core::audit_error_mapping(&a.rule);
             ImportErrorRow {
                 plaza: a.plaza.as_str().into(),
                 column_name: col_name.into(),
@@ -834,12 +865,43 @@ fn sync_import_export(ui: &AppWindow, state: &AppState) {
         })
         .collect();
 
+    if let Some(info) = file_info {
+        let size_lbl = core::format_file_size(info.size_bytes);
+        let summary = if info.is_binary_excel {
+            format!(
+                "Archivo local: {} ({size_lbl}). Formato Excel binario listo para \
+                 mapear al esquema fijo de 23 columnas (sin subir datos; lectura de \
+                 filas .xlsx pendiente para la próxima fase).",
+                info.file_name
+            )
+        } else {
+            format!(
+                "Archivo local: {} ({size_lbl}) · {} col. detectadas · {}/23 \
+                 mapeadas al esquema fijo · ~{} filas de datos (solo vista previa local).",
+                info.file_name,
+                info.detected_columns,
+                info.matched_columns,
+                info.data_rows_estimate
+            )
+        };
+        ui.set_import_file_name(info.file_name.as_str().into());
+        ui.set_import_file_summary(summary.into());
+        ui.set_import_has_file(has_file);
+        ui.set_import_matched_count(info.matched_columns as i32);
+    } else {
+        ui.set_import_file_name("".into());
+        ui.set_import_file_summary("".into());
+        ui.set_import_has_file(false);
+        ui.set_import_matched_count(0);
+    }
+
     ui.set_import_errors_count(errors);
     ui.set_import_warnings_count(warnings);
     ui.set_import_error_rows(ModelRc::new(VecModel::from(err_rows)));
     ui.set_import_status_text(state.import_status_text.as_str().into());
     ui.set_last_export_path(state.last_export_path.as_str().into());
     ui.set_last_template_path(state.last_template_path.as_str().into());
+    ui.set_last_errors_export_path(state.last_errors_export_path.as_str().into());
 }
 
 fn sync_commands(ui: &AppWindow, state: &AppState, raw_query: &str) {
@@ -1006,6 +1068,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             app.set_audit_confirm_open(false);
             app.set_audit_ignore_open(false);
             app.set_table_settings_open(false);
+            app.set_filter_menu_open(false);
             app.set_shortcuts_open(false);
             app.set_login_username("admin".into());
             app.set_login_password("Admin123!".into());
@@ -1103,45 +1166,29 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
-        ui.on_cycle_estamento_filter(move || {
+        ui.on_open_filter_menu(move |kind: SharedString| {
             let Some(app) = weak.upgrade() else { return };
-            let mut st = state.borrow_mut();
-            st.filter.estamento = cycle_option(&st.filter.estamento, &ESTAMENTOS);
-            sync_workers(&app, &st);
+            let st = state.borrow();
+            sync_filter_menu(&app, &st, kind.as_str());
         });
     }
 
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
-        ui.on_cycle_category_filter(move || {
+        ui.on_apply_filter_option(move |kind: SharedString, value: SharedString| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            st.filter.category = cycle_option(&st.filter.category, &CATEGORIES);
-            sync_workers(&app, &st);
-        });
-    }
-
-    {
-        let weak = ui.as_weak();
-        let state = Rc::clone(state);
-        ui.on_cycle_group_filter(move || {
-            let Some(app) = weak.upgrade() else { return };
-            let mut st = state.borrow_mut();
-            let groups = ["IV–IX", "X–XIV", "XV–XIX", "XX–XXV"];
-            st.filter.group_bucket = cycle_option(&st.filter.group_bucket, &groups);
-            sync_workers(&app, &st);
-        });
-    }
-
-    {
-        let weak = ui.as_weak();
-        let state = Rc::clone(state);
-        ui.on_cycle_vinculo_filter(move || {
-            let Some(app) = weak.upgrade() else { return };
-            let mut st = state.borrow_mut();
-            let links = ["Plantilla", "Pluriempleo", "Contrato", "Adicionales"];
-            st.filter.vinculo = cycle_option(&st.filter.vinculo, &links);
+            let val = value.to_string();
+            match kind.as_str() {
+                "estamento" => st.filter.estamento = val,
+                "category" => st.filter.category = val,
+                "group" => st.filter.group_bucket = val,
+                "status" => st.filter.status = val,
+                "vinculo" => st.filter.vinculo = val,
+                _ => {}
+            }
+            app.set_filter_menu_open(false);
             sync_workers(&app, &st);
         });
     }
@@ -1765,15 +1812,18 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         });
     }
 
-    // Exportación, plantilla limpia y simulación de validación al esquema fijo
+    // Exportación con diálogo nativo (Excel CSV/TSV, plantilla limpia y lista de errores)
     {
         let weak = ui.as_weak();
         let state = Rc::clone(state);
         let timer = Rc::clone(toast_timer);
         ui.on_export_demo_clicked(move || {
             let Some(app) = weak.upgrade() else { return };
-            let mut st = state.borrow_mut();
-            let allowed = st.current_user().is_some_and(core::can_user_export);
+            let (allowed, workers_snapshot) = {
+                let st = state.borrow();
+                let ok = st.current_user().is_some_and(core::can_user_export);
+                (ok, st.workers.clone())
+            };
             if !allowed {
                 show_toast(
                     &app,
@@ -1783,19 +1833,22 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 );
                 return;
             }
-            match core::write_demo_export(&st.workers) {
-                Ok(path) => {
+            let Some(path) = core::save_export_file_dialog(
+                "RH-Salud-Febrero-2026.csv",
+                "Exportar nómina como Excel",
+            ) else {
+                show_toast(&app, &timer, "Exportación cancelada.", 1);
+                return;
+            };
+            match core::export_workers_to_path(&path, &workers_snapshot) {
+                Ok(()) => {
                     let path_str = path.display().to_string();
+                    let mut st = state.borrow_mut();
                     st.last_export_path = path_str.clone();
-                    st.log_activity("Exportación demo generada (esquema fijo completo).");
+                    st.log_activity("Exportación demo guardada (esquema fijo completo).");
                     app.set_last_export_path(path_str.as_str().into());
                     sync_users_and_activity(&app, &st);
-                    show_toast(
-                        &app,
-                        &timer,
-                        &format!("Exportación demo lista: {path_str}"),
-                        4,
-                    );
+                    show_toast(&app, &timer, &format!("Archivo guardado: {path_str}"), 4);
                 }
                 Err(err) => show_toast(&app, &timer, &err, 2),
             }
@@ -1808,28 +1861,115 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         let timer = Rc::clone(toast_timer);
         ui.on_download_template_clicked(move || {
             let Some(app) = weak.upgrade() else { return };
-            let mut st = state.borrow_mut();
-            let allowed = st.current_user().is_some_and(core::can_user_export);
+            let allowed = state
+                .borrow()
+                .current_user()
+                .is_some_and(core::can_user_export);
             if !allowed {
                 show_toast(&app, &timer, "No tienes permiso para exportar.", 2);
                 return;
             }
-            match core::write_clean_template() {
-                Ok(path) => {
+            let Some(path) = core::save_export_file_dialog(
+                "RH-Salud-plantilla-limpia.csv",
+                "Guardar plantilla limpia",
+            ) else {
+                show_toast(&app, &timer, "Guardado de plantilla cancelado.", 1);
+                return;
+            };
+            match core::export_template_to_path(&path) {
+                Ok(()) => {
                     let path_str = path.display().to_string();
+                    let mut st = state.borrow_mut();
                     st.last_template_path = path_str.clone();
-                    st.log_activity("Plantilla limpia del esquema fijo generada.");
+                    st.log_activity("Plantilla limpia del esquema fijo guardada.");
                     app.set_last_template_path(path_str.as_str().into());
                     sync_users_and_activity(&app, &st);
-                    show_toast(
-                        &app,
-                        &timer,
-                        &format!("Plantilla limpia lista: {path_str}"),
-                        4,
-                    );
+                    show_toast(&app, &timer, &format!("Plantilla guardada: {path_str}"), 4);
                 }
                 Err(err) => show_toast(&app, &timer, &err, 2),
             }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_export_errors_clicked(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let (allowed, audit_snapshot) = {
+                let st = state.borrow();
+                let ok = st.current_user().is_some_and(core::can_user_export);
+                (ok, st.audit.clone())
+            };
+            if !allowed {
+                show_toast(&app, &timer, "No tienes permiso para exportar.", 2);
+                return;
+            }
+            let Some(path) = core::save_export_file_dialog(
+                "RH-Salud-errores-Febrero-2026.csv",
+                "Exportar lista de errores",
+            ) else {
+                show_toast(&app, &timer, "Exportación de errores cancelada.", 1);
+                return;
+            };
+            match core::export_errors_to_path(&path, &audit_snapshot) {
+                Ok(()) => {
+                    let path_str = path.display().to_string();
+                    let mut st = state.borrow_mut();
+                    st.last_errors_export_path = path_str.clone();
+                    st.log_activity("Lista de errores de auditoría exportada.");
+                    app.set_last_errors_export_path(path_str.as_str().into());
+                    sync_users_and_activity(&app, &st);
+                    show_toast(&app, &timer, &format!("Errores guardados: {path_str}"), 4);
+                }
+                Err(err) => show_toast(&app, &timer, &err, 2),
+            }
+        });
+    }
+
+    // Selección local de archivo Excel / CSV + asistente de mapeo fijo
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_pick_import_file_clicked(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let Some(path) = core::pick_import_file_dialog("Abrir Excel o CSV") else {
+                show_toast(&app, &timer, "Selección de archivo cancelada.", 1);
+                return;
+            };
+            match core::inspect_import_file(&path) {
+                Ok(info) => {
+                    let fname = info.file_name.clone();
+                    let mut st = state.borrow_mut();
+                    st.import_status_text = format!(
+                        "Archivo seleccionado localmente: {fname} · Esquema fijo invariable \
+                         de 23 columnas (sin subir datos)."
+                    );
+                    st.import_file = Some(info);
+                    st.log_activity(format!("Archivo seleccionado para mapeo: {fname}."));
+                    sync_import_export(&app, &st);
+                    sync_users_and_activity(&app, &st);
+                    show_toast(&app, &timer, &format!("Archivo cargado: {fname}"), 4);
+                }
+                Err(err) => show_toast(&app, &timer, &err, 2),
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_clear_import_file_clicked(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.import_file = None;
+            st.import_status_text = format!(
+                "Snapshot activo: {ACTIVE_MONTH} · 47 plazas mapeadas al esquema fijo \
+                 (sin archivo Excel cargado)."
+            );
+            sync_import_export(&app, &st);
         });
     }
 
@@ -2022,6 +2162,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 app.set_audit_confirm_open(false);
                 app.set_audit_ignore_open(false);
                 app.set_table_settings_open(false);
+                app.set_filter_menu_open(false);
                 app.set_shortcuts_open(false);
             }
         });
