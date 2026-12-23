@@ -844,7 +844,6 @@ component KpiCard inherits Rectangle {
     callback clicked;
 
     min-height: 92px;
-    height: Math.max(92px, kpi-body.preferred-height);
     border-radius: 10px;
     clip: true;
     background: ta.has-hover ? Theme.surface-hover : Theme.surface;
@@ -4217,14 +4216,14 @@ export component AppWindow inherits Window {
                                                                                 horizontal-stretch: 0;
                                                                                 vertical-stretch: 0;
                                                                                 height: 40px;
-                                                                                min-width: th0-row.preferred-width;
-                                                                                max-width: th0-row.preferred-width;
+                                                                                min-width: th0-row-b.preferred-width;
+                                                                                max-width: th0-row-b.preferred-width;
                                                                                 border-radius: 8px;
-                                                                                background: Theme.theme-mode == 0 ? Theme.accent-soft : (th0.has-hover ? Theme.surface-hover : Theme.surface);
+                                                                                background: Theme.theme-mode == 0 ? Theme.accent-soft : (th0-b.has-hover ? Theme.surface-hover : Theme.surface);
                                                                                 border-width: Theme.theme-mode == 0 ? 1.5px : 1px;
                                                                                 border-color: Theme.theme-mode == 0 ? Theme.accent : Theme.border;
-                                                                                th0 := TouchArea { mouse-cursor: pointer; clicked => { root.set-theme-mode(0); } }
-                                                                                th0-row := HorizontalLayout {
+                                                                                th0-b := TouchArea { mouse-cursor: pointer; clicked => { root.set-theme-mode(0); } }
+                                                                                th0-row-b := HorizontalLayout {
                                                                                     padding-left: 12px;
                                                                                     padding-right: 14px;
                                                                                     spacing: 8px;
@@ -4243,14 +4242,14 @@ export component AppWindow inherits Window {
                                                                                 horizontal-stretch: 0;
                                                                                 vertical-stretch: 0;
                                                                                 height: 40px;
-                                                                                min-width: th1-row.preferred-width;
-                                                                                max-width: th1-row.preferred-width;
+                                                                                min-width: th1-row-b.preferred-width;
+                                                                                max-width: th1-row-b.preferred-width;
                                                                                 border-radius: 8px;
-                                                                                background: Theme.theme-mode == 1 ? Theme.accent-soft : (th1.has-hover ? Theme.surface-hover : Theme.surface);
+                                                                                background: Theme.theme-mode == 1 ? Theme.accent-soft : (th1-b.has-hover ? Theme.surface-hover : Theme.surface);
                                                                                 border-width: Theme.theme-mode == 1 ? 1.5px : 1px;
                                                                                 border-color: Theme.theme-mode == 1 ? Theme.accent : Theme.border;
-                                                                                th1 := TouchArea { mouse-cursor: pointer; clicked => { root.set-theme-mode(1); } }
-                                                                                th1-row := HorizontalLayout {
+                                                                                th1-b := TouchArea { mouse-cursor: pointer; clicked => { root.set-theme-mode(1); } }
+                                                                                th1-row-b := HorizontalLayout {
                                                                                     padding-left: 12px;
                                                                                     padding-right: 14px;
                                                                                     spacing: 8px;
@@ -4269,14 +4268,14 @@ export component AppWindow inherits Window {
                                                                                 horizontal-stretch: 0;
                                                                                 vertical-stretch: 0;
                                                                                 height: 40px;
-                                                                                min-width: th2-row.preferred-width;
-                                                                                max-width: th2-row.preferred-width;
+                                                                                min-width: th2-row-b.preferred-width;
+                                                                                max-width: th2-row-b.preferred-width;
                                                                                 border-radius: 8px;
-                                                                                background: Theme.theme-mode == 2 ? Theme.accent-soft : (th2.has-hover ? Theme.surface-hover : Theme.surface);
+                                                                                background: Theme.theme-mode == 2 ? Theme.accent-soft : (th2-b.has-hover ? Theme.surface-hover : Theme.surface);
                                                                                 border-width: Theme.theme-mode == 2 ? 1.5px : 1px;
                                                                                 border-color: Theme.theme-mode == 2 ? Theme.accent : Theme.border;
-                                                                                th2 := TouchArea { mouse-cursor: pointer; clicked => { root.set-theme-mode(2); } }
-                                                                                th2-row := HorizontalLayout {
+                                                                                th2-b := TouchArea { mouse-cursor: pointer; clicked => { root.set-theme-mode(2); } }
+                                                                                th2-row-b := HorizontalLayout {
                                                                                     padding-left: 12px;
                                                                                     padding-right: 14px;
                                                                                     spacing: 8px;
@@ -4342,13 +4341,13 @@ export component AppWindow inherits Window {
                                                                                 horizontal-stretch: 0;
                                                                                 vertical-stretch: 0;
                                                                                 height: 30px;
-                                                                                min-width: dens-row.preferred-width;
-                                                                                max-width: dens-row.preferred-width;
+                                                                                min-width: dens-row-b.preferred-width;
+                                                                                max-width: dens-row-b.preferred-width;
                                                                                 border-radius: 7px;
                                                                                 background: Theme.surface-alt;
                                                                                 border-width: 1px;
                                                                                 border-color: Theme.border;
-                                                                                dens-row := HorizontalLayout {
+                                                                                dens-row-b := HorizontalLayout {
                                                                                     padding: 2px;
                                                                                     spacing: 2px;
                                                                                     Rectangle {
@@ -4381,13 +4380,13 @@ export component AppWindow inherits Window {
                                                                                 horizontal-stretch: 0;
                                                                                 vertical-stretch: 0;
                                                                                 height: 30px;
-                                                                                min-width: txt-row.preferred-width;
-                                                                                max-width: txt-row.preferred-width;
+                                                                                min-width: txt-row-b.preferred-width;
+                                                                                max-width: txt-row-b.preferred-width;
                                                                                 border-radius: 7px;
                                                                                 background: Theme.surface-alt;
                                                                                 border-width: 1px;
                                                                                 border-color: Theme.border;
-                                                                                txt-row := HorizontalLayout {
+                                                                                txt-row-b := HorizontalLayout {
                                                                                     padding: 2px;
                                                                                     spacing: 2px;
                                                                                     Rectangle {
