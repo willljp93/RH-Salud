@@ -2603,135 +2603,6 @@ pub fn demo_scales() -> Vec<ScaleRow> {
         .collect()
 }
 
-/// Comparativo por los 10 estamentos reales (Enero → Febrero 2026).
-pub fn demo_comparison() -> Vec<ComparisonRow> {
-    vec![
-        ComparisonRow {
-            estamento: "Cuadros",
-            jan_covered: 3,
-            feb_covered: 3,
-            jan_payroll_cents: 2_438_000,
-            feb_payroll_cents: 2_508_000,
-        },
-        ComparisonRow {
-            estamento: "Médicos",
-            jan_covered: 8,
-            feb_covered: 9,
-            jan_payroll_cents: 6_459_000,
-            feb_payroll_cents: 7_139_000,
-        },
-        ComparisonRow {
-            estamento: "Estomatólogos",
-            jan_covered: 4,
-            feb_covered: 3,
-            jan_payroll_cents: 2_265_000,
-            feb_payroll_cents: 1_953_000,
-        },
-        ComparisonRow {
-            estamento: "Enfermería Superior",
-            jan_covered: 6,
-            feb_covered: 6,
-            jan_payroll_cents: 3_667_000,
-            feb_payroll_cents: 3_667_000,
-        },
-        ComparisonRow {
-            estamento: "Enfermería Técnica",
-            jan_covered: 5,
-            feb_covered: 5,
-            jan_payroll_cents: 2_215_000,
-            feb_payroll_cents: 2_215_000,
-        },
-        ComparisonRow {
-            estamento: "Tecnólogos",
-            jan_covered: 4,
-            feb_covered: 4,
-            jan_payroll_cents: 2_145_000,
-            feb_payroll_cents: 2_205_000,
-        },
-        ComparisonRow {
-            estamento: "Técnicos",
-            jan_covered: 4,
-            feb_covered: 4,
-            jan_payroll_cents: 1_814_000,
-            feb_payroll_cents: 1_814_000,
-        },
-        ComparisonRow {
-            estamento: "Operarios",
-            jan_covered: 3,
-            feb_covered: 3,
-            jan_payroll_cents: 1_024_000,
-            feb_payroll_cents: 1_024_000,
-        },
-        ComparisonRow {
-            estamento: "Servicios",
-            jan_covered: 3,
-            feb_covered: 3,
-            jan_payroll_cents: 940_000,
-            feb_payroll_cents: 940_000,
-        },
-        ComparisonRow {
-            estamento: "Administrativos",
-            jan_covered: 3,
-            feb_covered: 4,
-            jan_payroll_cents: 1_173_000,
-            feb_payroll_cents: 1_464_000,
-        },
-    ]
-}
-
-pub fn demo_movements() -> Vec<MovementRow> {
-    vec![
-        MovementRow {
-            kind: "ALTA",
-            plaza: "M-008".to_string(),
-            person: "Dr. Pablo Aguirre Sur".to_string(),
-            estamento: "Médicos".to_string(),
-            detail: "Incorporación por contrato como Médico Residente (Grupo XX).".to_string(),
-            delta_cents: 680_000,
-        },
-        MovementRow {
-            kind: "ALTA",
-            plaza: "AD-004".to_string(),
-            person: "Esteban Cabrera Torres".to_string(),
-            estamento: "Administrativos".to_string(),
-            detail: "Cobertura en Archivo y Mesa por pluriempleo (Grupo V).".to_string(),
-            delta_cents: 291_000,
-        },
-        MovementRow {
-            kind: "BAJA",
-            plaza: "E-004".to_string(),
-            person: "Plaza vacante".to_string(),
-            estamento: "Estomatólogos".to_string(),
-            detail: "Baja registrada el 31/01/2026; plaza de Estomatólogo liberada.".to_string(),
-            delta_cents: -312_000,
-        },
-        MovementRow {
-            kind: "CAMBIO",
-            plaza: "C-001".to_string(),
-            person: "Dra. Beatriz Morales Vega".to_string(),
-            estamento: "Cuadros".to_string(),
-            detail: "Actualización de tramo de antigüedad en Dirección General.".to_string(),
-            delta_cents: 70_000,
-        },
-        MovementRow {
-            kind: "CAMBIO",
-            plaza: "TG-001".to_string(),
-            person: "Lic. Óscar Fuentes Castro".to_string(),
-            estamento: "Tecnólogos".to_string(),
-            detail: "Ajuste de escala salarial en Imagenología Médica.".to_string(),
-            delta_cents: 60_000,
-        },
-        MovementRow {
-            kind: "CAMBIO",
-            plaza: "ES-003".to_string(),
-            person: "Lic. Andrés Lozano Gil".to_string(),
-            estamento: "Enfermería Superior".to_string(),
-            detail: "Inicio de misión externa manteniendo plaza activa.".to_string(),
-            delta_cents: 0,
-        },
-    ]
-}
-
 /// Construye instantáneas mensuales cerradas ficticias para el comparativo entre meses.
 pub fn build_closed_snapshots(active_workers: &[WorkerRecord]) -> Vec<MonthSnapshot> {
     let mut jan: Vec<WorkerRecord> = active_workers
@@ -4474,7 +4345,8 @@ mod tests {
     #[test]
     fn comparison_matches_ten_estamentos_and_payroll() {
         let workers = demo_workers();
-        let comp = demo_comparison();
+        let closed = build_closed_snapshots(&workers);
+        let (comp, _, _, _, _, _) = compare_snapshots(&closed[1].workers, &workers);
         assert_eq!(comp.len(), 10);
         let feb_cov: usize = comp.iter().map(|r| r.feb_covered).sum();
         let feb_pay: i64 = comp.iter().map(|r| r.feb_payroll_cents).sum();
@@ -4703,6 +4575,7 @@ mod tests {
 
         let closed = build_closed_snapshots(&workers);
         assert_eq!(closed.len(), 2);
+        assert!(closed.iter().all(|s| s.closed));
         let (_, movs, altas, bajas, jan_c, feb_c) = compare_snapshots(&closed[1].workers, &workers);
         assert_eq!(jan_c, 43);
         assert_eq!(feb_c, 44);

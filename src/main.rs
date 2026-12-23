@@ -148,14 +148,19 @@ impl AppState {
             .collect()
     }
 
-    fn snapshot_for(&self, code: &str) -> (&str, &[WorkerRecord]) {
+    fn snapshot_for(&self, code: &str) -> (String, &[WorkerRecord]) {
         if code == ACTIVE_PERIOD {
-            return (ACTIVE_MONTH, &self.workers);
+            return (ACTIVE_MONTH.to_string(), &self.workers);
         }
         if let Some(snap) = self.closed_snapshots.iter().find(|s| s.code == code) {
-            return (snap.label, &snap.workers);
+            let label = if snap.closed {
+                format!("{} (cerrado)", snap.label)
+            } else {
+                snap.label.to_string()
+            };
+            return (label, &snap.workers);
         }
-        (ACTIVE_MONTH, &self.workers)
+        (ACTIVE_MONTH.to_string(), &self.workers)
     }
 
     fn log_activity(&mut self, action: impl Into<String>) {
@@ -553,9 +558,9 @@ fn sync_comparison(ui: &AppWindow, state: &AppState) {
     );
 
     ui.set_comp_base_period(state.comp_base_period.as_str().into());
-    ui.set_comp_base_label(base_lbl.into());
+    ui.set_comp_base_label(base_lbl.as_str().into());
     ui.set_comp_target_period(state.comp_target_period.as_str().into());
-    ui.set_comp_target_label(target_lbl.into());
+    ui.set_comp_target_label(target_lbl.as_str().into());
     ui.set_comp_sort_col(state.prefs.comp_sort_col);
     ui.set_comp_sort_asc(state.prefs.comp_sort_asc);
     ui.set_comp_summary_delta(format!("{delta_sign}{}", core::format_cents(delta)).into());
@@ -927,10 +932,13 @@ fn sync_import_export(ui: &AppWindow, state: &AppState) {
             format!("Hoja «{}»", info.sheet_name)
         };
         let summary = format!(
-            "{sheet_lbl} · fila encabezados {} · {size_lbl} · {}/23 columnas mapeadas · \
-             {} fila(s) leída(s) · {} error(es) y {} aviso(s) en vista previa.",
+            "{sheet_lbl} · fila encabezados {} · {size_lbl} · {} col. detectadas · \
+             {}/23 mapeadas · {} fila(s) estimada(s) ({} leída(s)) · \
+             {} error(es) y {} aviso(s) en vista previa.",
             info.header_row,
+            info.detected_columns,
             info.matched_columns,
+            info.data_rows_estimate,
             info.parsed_workers.len(),
             info.preview_errors,
             info.preview_warnings

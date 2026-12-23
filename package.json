@@ -1,0 +1,10 @@
+{
+  "name": "rh-salud-preview-placeholder",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node preview.mjs",
+    "start": "node preview.mjs",
+    "build": "node --check preview.mjs"
+  }
+}
