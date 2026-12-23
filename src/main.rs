@@ -790,9 +790,17 @@ fn sync_filter_menu(ui: &AppWindow, state: &AppState, kind: &str) {
     let statuses = ["Cubiertas", "Vacantes"];
     let links = ["Plantilla", "Pluriempleo", "Contrato", "Adicionales"];
     let (title, current, options): (&str, &str, &[&str]) = match kind {
-        "estamento" => ("Filtrar por estamento", &state.filter.estamento, &ESTAMENTOS),
+        "estamento" => (
+            "Filtrar por estamento",
+            &state.filter.estamento,
+            &ESTAMENTOS,
+        ),
         "category" => ("Filtrar por categoría", &state.filter.category, &CATEGORIES),
-        "group" => ("Filtrar por grupo salarial", &state.filter.group_bucket, &groups),
+        "group" => (
+            "Filtrar por grupo salarial",
+            &state.filter.group_bucket,
+            &groups,
+        ),
         "status" => ("Filtrar por estado", &state.filter.status, &statuses),
         _ => ("Filtrar por vínculo", &state.filter.vinculo, &links),
     };
