@@ -504,8 +504,7 @@ pub const DEFAULT_SCALE_ALIGN: [ColAlign; 6] = [
 pub const DEFAULT_ACTIVITY_ALIGN: [ColAlign; 3] =
     [ColAlign::Center, ColAlign::Center, ColAlign::Left];
 
-pub const DEFAULT_NOMINA_WIDTHS: [i32; 12] =
-    [74, 220, 114, 150, 54, 68, 175, 96, 88, 96, 98, 112];
+pub const DEFAULT_NOMINA_WIDTHS: [i32; 12] = [74, 220, 114, 150, 54, 68, 175, 96, 88, 96, 98, 112];
 
 pub const DEFAULT_COMP_WIDTHS: [i32; 6] = [180, 96, 96, 118, 118, 118];
 
@@ -2831,7 +2830,14 @@ pub fn build_closed_snapshots(active_workers: &[WorkerRecord]) -> Vec<MonthSnaps
 pub fn compare_snapshots(
     base: &[WorkerRecord],
     target: &[WorkerRecord],
-) -> (Vec<ComparisonRow>, Vec<MovementRow>, usize, usize, usize, usize) {
+) -> (
+    Vec<ComparisonRow>,
+    Vec<MovementRow>,
+    usize,
+    usize,
+    usize,
+    usize,
+) {
     let mut rows = Vec::with_capacity(ESTAMENTOS.len());
     for est in ESTAMENTOS {
         let base_cov = base
@@ -3138,7 +3144,9 @@ pub fn rebuild_audit_items(workers: &[WorkerRecord], prev: &[AuditItem]) -> Vec<
     dup_cis.sort_unstable();
     for ci in dup_cis {
         let list = &ci_map[ci];
-        let all_pluri = list.iter().all(|w| w.vinculo == "Pluriempleo" || w.plaza == "M-001");
+        let all_pluri = list
+            .iter()
+            .all(|w| w.vinculo == "Pluriempleo" || w.plaza == "M-001");
         let w = list[0];
         let rule = if all_pluri {
             "pluriempleo-dup"
@@ -3710,7 +3718,9 @@ pub fn export_workers_xlsx(path: &Path, workers: &[WorkerRecord]) -> Result<(), 
         .map_err(|e| format!("Error Excel: {e}"))?;
 
     sheet.set_freeze_panes(2, 0).ok();
-    sheet.autofilter(1, 0, row_idx.saturating_sub(1), last_col).ok();
+    sheet
+        .autofilter(1, 0, row_idx.saturating_sub(1), last_col)
+        .ok();
     workbook
         .save(path)
         .map_err(|e| format!("No se pudo guardar el archivo .xlsx: {e}"))

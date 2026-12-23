@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 
 fn main() {
-    let config = slint_build::CompilerConfiguration::new()
-        .with_library_paths(HashMap::from([("slintplot".into(), slintplot::library_path())]));
+    let config = slint_build::CompilerConfiguration::new().with_library_paths(HashMap::from([(
+        "slintplot".into(),
+        slintplot::library_path(),
+    )]));
     slint_build::compile_with_config("ui/app.slint", config).expect("compilar la interfaz Slint");
 
     #[cfg(windows)]

@@ -66,9 +66,8 @@ impl AppState {
         let sort_asc = prefs.nomina_sort_asc;
         let system_accent = core::read_system_accent_rgb();
         let init_msg = format!("Base ficticia cargada: 47 plazas y 8 alertas en {ACTIVE_MONTH}.");
-        let comp_msg = format!(
-            "Histórico cerrado disponible: {OLDER_MONTH}, {PREV_MONTH} y {ACTIVE_MONTH}."
-        );
+        let comp_msg =
+            format!("Histórico cerrado disponible: {OLDER_MONTH}, {PREV_MONTH} y {ACTIVE_MONTH}.");
         let activity = vec![
             ActivityEntry {
                 timestamp: "08:00".to_string(),
@@ -1871,7 +1870,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let next = core::rebuild_audit_items(&st.workers, &st.audit);
             let open_cnt = next.iter().filter(|a| a.is_open()).count();
             st.audit = next;
-            st.log_activity(format!("Auditoría recalculada: {open_cnt} alerta(s) activa(s)."));
+            st.log_activity(format!(
+                "Auditoría recalculada: {open_cnt} alerta(s) activa(s)."
+            ));
             sync_dashboard(&app, &st);
             sync_workers(&app, &st);
             sync_audit(&app, &st);
@@ -2364,7 +2365,11 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 show_toast(&app, &timer, "No puedes desactivar tu propia cuenta.", 2);
                 return;
             }
-            if let Some(target) = st.users.iter_mut().find(|u| u.username == username.as_str()) {
+            if let Some(target) = st
+                .users
+                .iter_mut()
+                .find(|u| u.username == username.as_str())
+            {
                 target.active = active;
                 let msg = if active {
                     format!("Usuario @{} activado.", target.username)
