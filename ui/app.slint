@@ -3817,7 +3817,7 @@ export component AppWindow inherits Window {
                                 background: Theme.surface-alt;
                                 clip: true;
                                 HorizontalLayout {
-                                    x: nomina-sv.viewport-x;
+                                    x: nomina-sv.content-x;
                                     height: 100%;
                                     padding-left: 8px;
                                     padding-right: 8px;
@@ -4060,7 +4060,7 @@ export component AppWindow inherits Window {
                             root.filter-menu-kind == "vinculo" ||
                             root.filter-menu-kind == "mission"
                         ): InlineFilterMenu {
-                            x: Math.max(6px, Math.min(parent.width - 246px, root.filter-menu-x * 1px + nomina-sv.viewport-x));
+                            x: Math.max(6px, Math.min(parent.width - 246px, root.filter-menu-x * 1px + nomina-sv.content-x));
                             y: 39px;
                             title: root.filter-menu-title;
                             kind: root.filter-menu-kind;
@@ -4277,7 +4277,7 @@ export component AppWindow inherits Window {
                                 background: Theme.surface-alt;
                                 clip: true;
                                 HorizontalLayout {
-                                    x: audit-sv.viewport-x;
+                                    x: audit-sv.content-x;
                                     height: 100%;
                                     padding-left: 8px;
                                     padding-right: 8px;
@@ -4507,7 +4507,7 @@ export component AppWindow inherits Window {
                                     background: Theme.surface-alt;
                                     clip: true;
                                     HorizontalLayout {
-                                        x: act-sv.viewport-x;
+                                        x: act-sv.content-x;
                                         height: 100%;
                                         padding-left: 8px; padding-right: 8px; spacing: 0px;
                                         ColHeader { label: "Hora"; col-w: root.activity-widths[0]; align: root.activity-align[0]; is-sorted: root.activity-sort-col == 0; sort-clicked => { root.sort-activity-by(0); } resized(w) => { root.set-col-width(3, 0, w); } }
@@ -4562,7 +4562,7 @@ export component AppWindow inherits Window {
                                     background: Theme.surface-alt;
                                     clip: true;
                                     HorizontalLayout {
-                                        x: scale-sv.viewport-x;
+                                        x: scale-sv.content-x;
                                         height: 100%;
                                         padding-left: 8px; padding-right: 8px; spacing: 0px;
                                         ColHeader { label: "Grupo"; col-w: root.scale-widths[0]; align: root.scale-align[0]; is-sorted: root.scale-sort-col == 0; sort-clicked => { root.sort-scales-by(0); } resized(w) => { root.set-col-width(2, 0, w); } }
