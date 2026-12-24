@@ -561,6 +561,16 @@ pub const DEFAULT_MAPPING_ALIGN: [ColAlign; 5] = [
     ColAlign::Center,
 ];
 
+// Columnas Esquema editable: 0 Columna, 1 Tipo, 2 Excel, 3 Visible, 4 Suma total, 5 Nota.
+pub const DEFAULT_SCHEMA_ALIGN: [ColAlign; 6] = [
+    ColAlign::Left,
+    ColAlign::Center,
+    ColAlign::Center,
+    ColAlign::Center,
+    ColAlign::Center,
+    ColAlign::Left,
+];
+
 pub const DEFAULT_NOMINA_WIDTHS: [i32; 12] = [74, 220, 114, 150, 54, 68, 175, 96, 88, 96, 98, 112];
 
 pub const DEFAULT_COMP_WIDTHS: [i32; 6] = [180, 96, 96, 118, 118, 118];
@@ -574,6 +584,8 @@ pub const DEFAULT_AUDIT_WIDTHS: [i32; 5] = [96, 78, 185, 290, 190];
 pub const DEFAULT_USERS_WIDTHS: [i32; 4] = [240, 130, 108, 96];
 
 pub const DEFAULT_MAPPING_WIDTHS: [i32; 5] = [190, 200, 130, 190, 102];
+
+pub const DEFAULT_SCHEMA_WIDTHS: [i32; 6] = [185, 112, 74, 78, 86, 220];
 
 fn encode_aligns(aligns: &[ColAlign]) -> String {
     aligns
@@ -651,6 +663,10 @@ pub struct Preferences {
     pub mapping_sort_asc: bool,
     pub mapping_align: [ColAlign; 5],
     pub mapping_widths: [i32; 5],
+    pub schema_sort_col: i32,
+    pub schema_sort_asc: bool,
+    pub schema_align: [ColAlign; 6],
+    pub schema_widths: [i32; 6],
 }
 
 impl Default for Preferences {
@@ -690,6 +706,10 @@ impl Default for Preferences {
             mapping_sort_asc: true,
             mapping_align: DEFAULT_MAPPING_ALIGN,
             mapping_widths: DEFAULT_MAPPING_WIDTHS,
+            schema_sort_col: 0,
+            schema_sort_asc: true,
+            schema_align: DEFAULT_SCHEMA_ALIGN,
+            schema_widths: DEFAULT_SCHEMA_WIDTHS,
         }
     }
 }
@@ -733,6 +753,12 @@ impl Preferences {
                 self.mapping_align = DEFAULT_MAPPING_ALIGN;
                 self.mapping_widths = DEFAULT_MAPPING_WIDTHS;
             }
+            7 => {
+                self.schema_sort_col = 0;
+                self.schema_sort_asc = true;
+                self.schema_align = DEFAULT_SCHEMA_ALIGN;
+                self.schema_widths = DEFAULT_SCHEMA_WIDTHS;
+            }
             _ => {
                 self.nomina_sort_col = 0;
                 self.nomina_sort_asc = true;
@@ -756,6 +782,7 @@ impl Preferences {
                 "audit_sort_col={}\naudit_sort_asc={}\naudit_align={}\naudit_widths={}\n",
                 "users_sort_col={}\nusers_sort_asc={}\nusers_align={}\nusers_widths={}\n",
                 "mapping_sort_col={}\nmapping_sort_asc={}\nmapping_align={}\nmapping_widths={}\n",
+                "schema_sort_col={}\nschema_sort_asc={}\nschema_align={}\nschema_widths={}\n",
             ),
             self.theme.as_key(),
             self.accent.as_key(),
@@ -791,6 +818,10 @@ impl Preferences {
             self.mapping_sort_asc,
             encode_aligns(&self.mapping_align),
             encode_widths(&self.mapping_widths),
+            self.schema_sort_col,
+            self.schema_sort_asc,
+            encode_aligns(&self.schema_align),
+            encode_widths(&self.schema_widths),
         )
     }
 
@@ -853,6 +884,12 @@ impl Preferences {
                 "mapping_sort_asc" => prefs.mapping_sort_asc = v.trim() != "false",
                 "mapping_align" => prefs.mapping_align = decode_aligns(v, DEFAULT_MAPPING_ALIGN),
                 "mapping_widths" => prefs.mapping_widths = decode_widths(v, DEFAULT_MAPPING_WIDTHS),
+                "schema_sort_col" => {
+                    prefs.schema_sort_col = v.trim().parse().unwrap_or(0).clamp(0, 5);
+                }
+                "schema_sort_asc" => prefs.schema_sort_asc = v.trim() != "false",
+                "schema_align" => prefs.schema_align = decode_aligns(v, DEFAULT_SCHEMA_ALIGN),
+                "schema_widths" => prefs.schema_widths = decode_widths(v, DEFAULT_SCHEMA_WIDTHS),
                 _ => {}
             }
         }
@@ -962,6 +999,7 @@ pub struct WorkerRecord {
     pub reported_total_cents: Option<i64>,
     pub vacant: bool,
     pub in_mission: bool,
+    pub extra_cents: HashMap<String, i64>,
 }
 
 impl WorkerRecord {
@@ -975,6 +1013,7 @@ impl WorkerRecord {
             + self.g_elec_cents
             + self.ptes_hosp_cents
             + self.guayabo_cents
+            + self.extra_cents.values().sum::<i64>()
     }
 
     pub fn additionals_total_cents(&self) -> i64 {
@@ -987,6 +1026,37 @@ impl WorkerRecord {
 
     pub fn total_cents(&self) -> i64 {
         self.computed_total_cents()
+    }
+
+    pub fn column_money_cents(&self, key: &str) -> i64 {
+        match key {
+            "salario_escala_cents" => self.basic_cents,
+            "antiguedad_cents" => self.seniority_cents,
+            "cond_laborales_especiales_cents" => self.special_conditions_cents,
+            "sium_cents" => self.sium_cents,
+            "maestria_cents" => self.maestria_cents,
+            "categoria_docente_cents" => self.teaching_cat_cents,
+            "as_doc_cents" => self.as_doc_cents,
+            "pacientes_hosp_cents" => self.hospitalized_patients_cents,
+            "c_espc_cents" => self.c_espc_cents,
+            "g_elec_cents" => self.g_elec_cents,
+            "ptes_hosp_cents" => self.ptes_hosp_cents,
+            "guayabo_cents" => self.guayabo_cents,
+            "total_a_cobrar_cents" => self.computed_total_cents(),
+            other => self.extra_cents.get(other).copied().unwrap_or(0),
+        }
+    }
+
+    /// Calcula el total respetando `sum_in_total` del esquema editable (incluye columnas ocultas).
+    pub fn total_cents_with_schema(&self, schema: &[SchemaColumnDef]) -> i64 {
+        if schema.is_empty() {
+            return self.computed_total_cents();
+        }
+        schema
+            .iter()
+            .filter(|c| c.sum_in_total && c.key != "total_a_cobrar_cents")
+            .map(|c| self.column_money_cents(&c.key))
+            .sum()
     }
 
     pub fn group_bucket(&self) -> &'static str {
@@ -1157,6 +1227,690 @@ pub const FIXED_EXCEL_COLUMNS: &[FixedSchemaField] = &[
         role: "Excel / Auditoría",
     },
 ];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchemaDataType {
+    Text,
+    Ci11,
+    Integer,
+    Money,
+    Boolean,
+    Calculated,
+}
+
+impl SchemaDataType {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Ci11 => "ci",
+            Self::Integer => "int",
+            Self::Money => "money",
+            Self::Boolean => "bool",
+            Self::Calculated => "calc",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Text => "Texto",
+            Self::Ci11 => "CI 11 díg.",
+            Self::Integer => "Entero",
+            Self::Money => "Dinero",
+            Self::Boolean => "Booleano",
+            Self::Calculated => "Calculado",
+        }
+    }
+
+    pub fn from_code(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "ci" => Self::Ci11,
+            "int" | "integer" | "entero" => Self::Integer,
+            "money" | "dinero" => Self::Money,
+            "bool" | "boolean" | "booleano" => Self::Boolean,
+            "calc" | "calculado" => Self::Calculated,
+            _ => Self::Text,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SchemaColumnDef {
+    pub key: String,
+    pub display_name: String,
+    pub data_type: SchemaDataType,
+    pub note: String,
+    pub sort_order: i32,
+    pub visible: bool,
+    pub sum_in_total: bool,
+    pub excel_source: String,
+    pub is_provisional: bool,
+    pub is_system: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_col(
+    key: &str,
+    display_name: &str,
+    data_type: SchemaDataType,
+    note: &str,
+    sort_order: i32,
+    visible: bool,
+    sum_in_total: bool,
+    excel_source: &str,
+    is_provisional: bool,
+    is_system: bool,
+) -> SchemaColumnDef {
+    SchemaColumnDef {
+        key: key.to_string(),
+        display_name: display_name.to_string(),
+        data_type,
+        note: note.to_string(),
+        sort_order,
+        visible,
+        sum_in_total,
+        excel_source: excel_source.to_string(),
+        is_provisional,
+        is_system,
+    }
+}
+
+pub fn default_schema_columns() -> Vec<SchemaColumnDef> {
+    use SchemaDataType as T;
+    vec![
+        make_col(
+            "nombre_apellidos",
+            "Nombre y apellidos",
+            T::Text,
+            "Sin encabezado; separadores de estamento y vínculo",
+            1,
+            true,
+            false,
+            "A",
+            false,
+            true,
+        ),
+        make_col(
+            "categoria",
+            "Cat",
+            T::Text,
+            "Categoría ocupacional (fila 2)",
+            2,
+            true,
+            false,
+            "B",
+            false,
+            true,
+        ),
+        make_col(
+            "grupo_salarial",
+            "Grupo salarial",
+            T::Text,
+            "Escala IV–XXV (normaliza X1/x)",
+            3,
+            true,
+            false,
+            "C",
+            false,
+            true,
+        ),
+        make_col(
+            "ci",
+            "CI (11 dígitos)",
+            T::Ci11,
+            "Conserva ceros iniciales como texto",
+            4,
+            true,
+            false,
+            "D",
+            false,
+            true,
+        ),
+        make_col(
+            "cargo_actual",
+            "Cargo actual",
+            T::Text,
+            "Denominación oficial del cargo",
+            5,
+            true,
+            false,
+            "E",
+            false,
+            true,
+        ),
+        make_col(
+            "salario_escala_cents",
+            "Salario escala",
+            T::Money,
+            "Importe base según grupo",
+            6,
+            true,
+            true,
+            "F",
+            false,
+            true,
+        ),
+        make_col(
+            "antiguedad_anios",
+            "Antigüedad (años)",
+            T::Integer,
+            "Oculta si viene sin datos",
+            7,
+            false,
+            false,
+            "G",
+            false,
+            true,
+        ),
+        make_col(
+            "antiguedad_cents",
+            "Antigüedad (importe)",
+            T::Money,
+            "Pago mensual de antigüedad",
+            8,
+            true,
+            true,
+            "H",
+            false,
+            true,
+        ),
+        make_col(
+            "antiguedad_1_cents",
+            "Antigüedad 1",
+            T::Money,
+            "Columna sin encabezado; renombrable",
+            9,
+            true,
+            true,
+            "I",
+            true,
+            false,
+        ),
+        make_col(
+            "antiguedad_2_cents",
+            "Antigüedad 2",
+            T::Money,
+            "Columna sin encabezado; renombrable",
+            10,
+            true,
+            true,
+            "J",
+            true,
+            false,
+        ),
+        make_col(
+            "antiguedad_3_cents",
+            "Antigüedad 3",
+            T::Money,
+            "Columna sin encabezado; renombrable",
+            11,
+            true,
+            true,
+            "K",
+            true,
+            false,
+        ),
+        make_col(
+            "antiguedad_4_cents",
+            "Antigüedad 4",
+            T::Money,
+            "Columna sin encabezado; renombrable",
+            12,
+            true,
+            true,
+            "L",
+            true,
+            false,
+        ),
+        make_col(
+            "cond_laborales_especiales_cents",
+            "Cond. lab. especiales",
+            T::Money,
+            "Celdas combinadas M+N",
+            13,
+            true,
+            true,
+            "M+N",
+            false,
+            true,
+        ),
+        make_col(
+            "sium_cents",
+            "SIUM",
+            T::Money,
+            "Oculta por defecto; suma al total",
+            14,
+            false,
+            true,
+            "O",
+            false,
+            true,
+        ),
+        make_col(
+            "maestria_cents",
+            "Maestría",
+            T::Money,
+            "Adicional por maestría",
+            15,
+            true,
+            true,
+            "P",
+            false,
+            true,
+        ),
+        make_col(
+            "categoria_docente_cents",
+            "Categoría docente",
+            T::Money,
+            "Adicional docente",
+            16,
+            true,
+            true,
+            "Q",
+            false,
+            true,
+        ),
+        make_col(
+            "extra_r_cents",
+            "Provisional R",
+            T::Money,
+            "Sin encabezado; nombre editable",
+            17,
+            true,
+            true,
+            "R",
+            true,
+            false,
+        ),
+        make_col(
+            "extra_s_cents",
+            "Provisional S",
+            T::Money,
+            "Sin encabezado; nombre editable",
+            18,
+            true,
+            true,
+            "S",
+            true,
+            false,
+        ),
+        make_col(
+            "as_doc_cents",
+            "A.S.DOC",
+            T::Money,
+            "Oculta por defecto; suma al total",
+            19,
+            false,
+            true,
+            "T",
+            false,
+            true,
+        ),
+        make_col(
+            "pacientes_hosp_cents",
+            "Pacientes Hospitalizados",
+            T::Money,
+            "Importe mensual",
+            20,
+            true,
+            true,
+            "U",
+            false,
+            true,
+        ),
+        make_col(
+            "c_espc_cents",
+            "C.ESPC",
+            T::Money,
+            "Importe mensual",
+            21,
+            true,
+            true,
+            "V",
+            false,
+            true,
+        ),
+        make_col(
+            "g_elec_cents",
+            "G.ELEC",
+            T::Money,
+            "Oculta por defecto; suma al total",
+            22,
+            false,
+            true,
+            "W",
+            false,
+            true,
+        ),
+        make_col(
+            "ptes_hosp_cents",
+            "Ptes.Hosp",
+            T::Money,
+            "Oculta por defecto; suma al total",
+            23,
+            false,
+            true,
+            "X",
+            false,
+            true,
+        ),
+        make_col(
+            "guayabo_cents",
+            "Guayabo",
+            T::Money,
+            "Importe mensual",
+            24,
+            true,
+            true,
+            "Y",
+            false,
+            true,
+        ),
+        make_col(
+            "total_a_cobrar_cents",
+            "Total a cobrar (Excel)",
+            T::Calculated,
+            "Se audita contra el calculado",
+            25,
+            true,
+            false,
+            "Z",
+            false,
+            true,
+        ),
+    ]
+}
+
+#[derive(Debug, Clone)]
+pub struct DashboardWidget {
+    pub id: usize,
+    pub kind: String,
+    pub title: String,
+    pub source_col: String,
+    pub group_by: String,
+    pub metric: String,
+    pub sort_order: i32,
+    pub visible: bool,
+}
+
+pub fn default_dashboard_widgets() -> Vec<DashboardWidget> {
+    vec![
+        DashboardWidget {
+            id: 1,
+            kind: "kpi".to_string(),
+            title: "Nómina calculada".to_string(),
+            source_col: "total_a_cobrar_cents".to_string(),
+            group_by: "todos".to_string(),
+            metric: "sum".to_string(),
+            sort_order: 1,
+            visible: true,
+        },
+        DashboardWidget {
+            id: 2,
+            kind: "kpi".to_string(),
+            title: "Salario escala prom.".to_string(),
+            source_col: "salario_escala_cents".to_string(),
+            group_by: "todos".to_string(),
+            metric: "avg".to_string(),
+            sort_order: 2,
+            visible: true,
+        },
+        DashboardWidget {
+            id: 3,
+            kind: "bar".to_string(),
+            title: "Nómina por estamento".to_string(),
+            source_col: "total_a_cobrar_cents".to_string(),
+            group_by: "estamento".to_string(),
+            metric: "sum".to_string(),
+            sort_order: 3,
+            visible: true,
+        },
+        DashboardWidget {
+            id: 4,
+            kind: "pie".to_string(),
+            title: "Distribución por vínculo".to_string(),
+            source_col: "nombre_apellidos".to_string(),
+            group_by: "vinculo".to_string(),
+            metric: "count".to_string(),
+            sort_order: 4,
+            visible: true,
+        },
+        DashboardWidget {
+            id: 5,
+            kind: "line".to_string(),
+            title: "Promedio salarial por grupo".to_string(),
+            source_col: "salario_escala_cents".to_string(),
+            group_by: "grupo".to_string(),
+            metric: "avg".to_string(),
+            sort_order: 5,
+            visible: true,
+        },
+    ]
+}
+
+pub fn compute_widget_kpi(
+    widget: &DashboardWidget,
+    workers: &[WorkerRecord],
+    schema: &[SchemaColumnDef],
+) -> String {
+    let active: Vec<&WorkerRecord> = workers.iter().filter(|w| !w.vacant).collect();
+    if active.is_empty() {
+        return "0".to_string();
+    }
+    let is_money = widget.source_col.ends_with("_cents")
+        || schema
+            .iter()
+            .any(|c| c.key == widget.source_col && c.data_type == SchemaDataType::Money);
+    match widget.metric.as_str() {
+        "count" => active.len().to_string(),
+        "avg" => {
+            let sum: i64 = active
+                .iter()
+                .map(|w| {
+                    if widget.source_col == "total_a_cobrar_cents" {
+                        w.total_cents_with_schema(schema)
+                    } else {
+                        w.column_money_cents(&widget.source_col)
+                    }
+                })
+                .sum();
+            let avg = sum / active.len() as i64;
+            if is_money {
+                format_cents(avg)
+            } else {
+                avg.to_string()
+            }
+        }
+        _ => {
+            let sum: i64 = active
+                .iter()
+                .map(|w| {
+                    if widget.source_col == "total_a_cobrar_cents" {
+                        w.total_cents_with_schema(schema)
+                    } else {
+                        w.column_money_cents(&widget.source_col)
+                    }
+                })
+                .sum();
+            if is_money {
+                format_cents(sum)
+            } else {
+                sum.to_string()
+            }
+        }
+    }
+}
+
+pub fn compute_widget_series(
+    widget: &DashboardWidget,
+    workers: &[WorkerRecord],
+    schema: &[SchemaColumnDef],
+) -> (Vec<String>, Vec<f32>) {
+    let mut buckets: Vec<(String, i64, usize)> = Vec::new();
+    for w in workers.iter().filter(|w| !w.vacant) {
+        let label = match widget.group_by.as_str() {
+            "categoria" => w.category.clone(),
+            "grupo" => w.group_bucket().to_string(),
+            "vinculo" => w.vinculo.clone(),
+            "sexo" => w.sex.to_string(),
+            "edad" => w.age_bracket.to_string(),
+            "mes" => w.period.clone(),
+            _ => short_estamento_label(&w.estamento).to_string(),
+        };
+        let val = if widget.source_col == "total_a_cobrar_cents" {
+            w.total_cents_with_schema(schema)
+        } else {
+            w.column_money_cents(&widget.source_col)
+        };
+        if let Some(entry) = buckets.iter_mut().find(|(k, _, _)| k == &label) {
+            entry.1 += val;
+            entry.2 += 1;
+        } else {
+            buckets.push((label, val, 1));
+        }
+    }
+    let is_money = widget.source_col.ends_with("_cents")
+        || schema
+            .iter()
+            .any(|c| c.key == widget.source_col && c.data_type == SchemaDataType::Money);
+    let mut labels = Vec::with_capacity(buckets.len());
+    let mut values = Vec::with_capacity(buckets.len());
+    for (lbl, sum, cnt) in buckets {
+        labels.push(lbl);
+        let raw = match widget.metric.as_str() {
+            "count" => cnt as f32,
+            "avg" => {
+                let v = sum as f32 / cnt.max(1) as f32;
+                if is_money {
+                    v / 100.0
+                } else {
+                    v
+                }
+            }
+            _ => {
+                if is_money {
+                    sum as f32 / 100.0
+                } else {
+                    sum as f32
+                }
+            }
+        };
+        values.push(raw);
+    }
+    (labels, values)
+}
+
+fn short_estamento_label(est: &str) -> &str {
+    match est {
+        "Enfermería Superior" => "Enf. Sup.",
+        "Enfermería Técnica" => "Enf. Téc.",
+        "Administrativos" => "Admin.",
+        "Estomatólogos" => "Estomat.",
+        other => other,
+    }
+}
+
+pub fn normalize_roman_group(raw: &str) -> String {
+    let cleaned = raw
+        .trim()
+        .to_ascii_uppercase()
+        .replace('1', "I")
+        .replace([' ', '.'], "");
+    if cleaned.is_empty() {
+        return "—".to_string();
+    }
+    cleaned
+}
+
+pub fn infer_period_from_sheet_name(name: &str) -> (String, String, bool) {
+    let upper = name.trim().to_ascii_uppercase();
+    let months = [
+        ("ENERO", "01", "Enero"),
+        ("FEBRERO", "02", "Febrero"),
+        ("MARZO", "03", "Marzo"),
+        ("ABRIL", "04", "Abril"),
+        ("MAYO", "05", "Mayo"),
+        ("JUNIO", "06", "Junio"),
+        ("JULIO", "07", "Julio"),
+        ("AGOSTO", "08", "Agosto"),
+        ("SEPTIEMBRE", "09", "Septiembre"),
+        ("SETIEMBRE", "09", "Septiembre"),
+        ("OCTUBRE", "10", "Octubre"),
+        ("NOVIEMBRE", "11", "Noviembre"),
+        ("DICIEMBRE", "12", "Diciembre"),
+    ];
+    let mut month_num = "02";
+    let mut month_lbl = name.trim().to_string();
+    for (needle, num, pretty) in months {
+        if upper.contains(needle) {
+            month_num = num;
+            month_lbl = pretty.to_string();
+            break;
+        }
+    }
+    let year = upper
+        .split(|c: char| !c.is_ascii_digit())
+        .find(|t| t.len() == 4 && t.starts_with("20"));
+    if let Some(y) = year {
+        (format!("{y}-{month_num}"), format!("{month_lbl} {y}"), false)
+    } else {
+        (format!("2026-{month_num}"), format!("{month_lbl} 2026"), true)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SheetPreviewInfo {
+    pub sheet_name: String,
+    pub target_period: String,
+    pub target_label: String,
+    pub needs_year: bool,
+    pub selected: bool,
+    pub plazas_count: usize,
+    pub covered_count: usize,
+    pub vacant_count: usize,
+    pub total_cents: i64,
+    pub audit_diff_count: usize,
+    pub workers: Vec<WorkerRecord>,
+}
+
+#[derive(Debug, Clone)]
+pub struct EstamentoGroupSummary {
+    pub estamento: String,
+    pub plazas: usize,
+    pub covered: usize,
+    pub vacant: usize,
+    pub in_mission: usize,
+    pub pluriempleo: usize,
+}
+
+pub fn summarize_estamento_groups(workers: &[WorkerRecord]) -> Vec<EstamentoGroupSummary> {
+    let mut out: Vec<EstamentoGroupSummary> = Vec::new();
+    for w in workers {
+        if let Some(g) = out.iter_mut().find(|g| g.estamento == w.estamento) {
+            g.plazas += 1;
+            if w.vacant {
+                g.vacant += 1;
+            } else {
+                g.covered += 1;
+            }
+            if w.in_mission {
+                g.in_mission += 1;
+            }
+            if w.vinculo == "Pluriempleo" {
+                g.pluriempleo += 1;
+            }
+        } else {
+            out.push(EstamentoGroupSummary {
+                estamento: w.estamento.clone(),
+                plazas: 1,
+                covered: usize::from(!w.vacant),
+                vacant: usize::from(w.vacant),
+                in_mission: usize::from(w.in_mission),
+                pluriempleo: usize::from(w.vinculo == "Pluriempleo"),
+            });
+        }
+    }
+    out
+}
 
 pub fn group_bucket_for(group: &str) -> &'static str {
     match group {
@@ -2563,6 +3317,7 @@ pub fn demo_workers() -> Vec<WorkerRecord> {
                 reported_total_cents: s.reported,
                 vacant: false,
                 in_mission: s.in_mission,
+                extra_cents: HashMap::new(),
             }
         })
         .collect();
@@ -2614,6 +3369,7 @@ pub fn demo_workers() -> Vec<WorkerRecord> {
             reported_total_cents: None,
             vacant: true,
             in_mission: false,
+            extra_cents: HashMap::new(),
         });
     }
 
@@ -4020,6 +4776,9 @@ pub struct ImportFileSummary {
     pub matched_fields: Vec<bool>,
     pub matched_header_names: Vec<String>,
     pub parsed_workers: Vec<WorkerRecord>,
+    pub sheets: Vec<SheetPreviewInfo>,
+    pub import_year: String,
+    pub needs_year: bool,
 }
 
 pub fn format_file_size(bytes: u64) -> String {
@@ -4552,6 +5311,7 @@ fn build_workers_from_rows(rows: &[Vec<String>], active_period: &str) -> ParsedR
             reported_total_cents,
             vacant,
             in_mission,
+            extra_cents: HashMap::new(),
         });
     }
 
@@ -4593,6 +5353,269 @@ fn derive_demo_from_ci(ci: &str, vacant: bool) -> (&'static str, &'static str) {
     (sex, bracket)
 }
 
+fn match_real_estamento_separator(text: &str) -> Option<&'static str> {
+    let clean = text
+        .trim()
+        .to_lowercase()
+        .replace('é', "e")
+        .replace('ó', "o")
+        .replace('í', "i")
+        .replace('á', "a")
+        .replace('ú', "u");
+    if clean.starts_with("cuadro") {
+        Some("Cuadros")
+    } else if clean.starts_with("medico") {
+        Some("Médicos")
+    } else if clean.starts_with("estomatolog") {
+        Some("Estomatólogos")
+    } else if clean.starts_with("enfermeria superior") || clean.starts_with("enfermera superior") {
+        Some("Enfermería Superior")
+    } else if clean.starts_with("enfermeria tecnica") || clean.starts_with("enfermeras tecnicas") {
+        Some("Enfermería Técnica")
+    } else if clean.starts_with("tecnolog") {
+        Some("Tecnólogos")
+    } else if clean.starts_with("tecnico") {
+        Some("Técnicos")
+    } else if clean.starts_with("operario") {
+        Some("Operarios")
+    } else if clean.starts_with("servicio") {
+        Some("Servicios")
+    } else if clean.starts_with("administrativ") {
+        Some("Administrativos")
+    } else {
+        None
+    }
+}
+
+fn looks_like_real_a_aa_layout(rows: &[Vec<String>]) -> bool {
+    if rows.len() < 3 {
+        return false;
+    }
+    let r1 = rows[0].join(" ").to_lowercase();
+    let r2 = rows[1].join(" ").to_lowercase();
+    let combined = format!("{r1} {r2}");
+    let has_cat_b = rows[1]
+        .get(1)
+        .is_some_and(|s| s.trim().to_ascii_lowercase().starts_with("cat"));
+    let has_ci_d = combined.contains("ci") || combined.contains("carnet");
+    let has_sep = rows
+        .iter()
+        .skip(2)
+        .take(25)
+        .any(|r| r.first().is_some_and(|a| match_real_estamento_separator(a).is_some()));
+    (has_cat_b && has_ci_d) || (has_sep && rows.iter().any(|r| r.len() >= 20))
+}
+
+fn parse_real_layout_rows(rows: &[Vec<String>], period: &str) -> Vec<WorkerRecord> {
+    let mut estamento = "Médicos".to_string();
+    let mut vinculo = "Plantilla".to_string();
+    let mut counters: HashMap<String, usize> = HashMap::new();
+    let mut parsed = Vec::new();
+
+    let cell = |row: &[String], idx: usize| -> String {
+        row.get(idx).map(|s| s.trim().to_string()).unwrap_or_default()
+    };
+    let money = |row: &[String], idx: usize| -> i64 { parse_cents(&cell(row, idx)).unwrap_or(0) };
+
+    for row in rows.iter().skip(2) {
+        let a = cell(row, 0);
+        let b = cell(row, 1);
+        let c = cell(row, 2);
+        let d = cell(row, 3);
+        let e = cell(row, 4);
+        let f_money = money(row, 5);
+        let a_low = a.to_lowercase();
+
+        if a.is_empty() && d.is_empty() && e.is_empty() && f_money == 0 {
+            continue;
+        }
+        if a_low.contains("total") || a_low.contains("subtotal") || a_low.contains("resumen") {
+            continue;
+        }
+        if a_low.contains("firma") || a_low.contains("elaborado") || a_low.contains("aprobado") {
+            continue;
+        }
+        if let Some(sep_est) = match_real_estamento_separator(&a) {
+            if d.is_empty() && f_money == 0 {
+                estamento = sep_est.to_string();
+                vinculo = "Plantilla".to_string();
+                continue;
+            }
+        }
+        if (a_low.contains("pluriempleo") || a_low.contains("contrato")) && d.is_empty() {
+            if a_low.contains("pluriempleo") {
+                vinculo = "Pluriempleo".to_string();
+            } else {
+                vinculo = "Contrato".to_string();
+            }
+            continue;
+        }
+        if a_low.contains("nombre y apellido") || b.eq_ignore_ascii_case("cat") {
+            continue;
+        }
+
+        let mut ci_digits: String = d.chars().filter(|ch| ch.is_ascii_digit()).collect();
+        if ci_digits.len() == 10 {
+            ci_digits = format!("0{ci_digits}");
+        }
+        let in_mission = a_low.contains("mision") || a_low.contains("misión");
+        let explicit_vacant = a.is_empty() || a_low == "vacante" || a_low.contains("vacante");
+        let vacant = explicit_vacant && ci_digits.is_empty();
+        let display_name = if vacant { "Vacante".to_string() } else { a };
+
+        let seq = counters.entry(estamento.clone()).or_insert(0);
+        *seq += 1;
+        let prefix = plaza_prefix_for(&estamento);
+        let plaza = format!("{prefix}-{seq:03}");
+        let salary_group = normalize_roman_group(&c);
+        let (sex, age_bracket) = derive_demo_from_ci(&ci_digits, vacant);
+
+        let mut extra_cents = HashMap::new();
+        let ant1 = money(row, 8);
+        let ant2 = money(row, 9);
+        let ant3 = money(row, 10);
+        let ant4 = money(row, 11);
+        if ant1 != 0 {
+            extra_cents.insert("antiguedad_1_cents".to_string(), ant1);
+        }
+        if ant2 != 0 {
+            extra_cents.insert("antiguedad_2_cents".to_string(), ant2);
+        }
+        if ant3 != 0 {
+            extra_cents.insert("antiguedad_3_cents".to_string(), ant3);
+        }
+        if ant4 != 0 {
+            extra_cents.insert("antiguedad_4_cents".to_string(), ant4);
+        }
+        let ext_r = money(row, 17);
+        let ext_s = money(row, 18);
+        if ext_r != 0 {
+            extra_cents.insert("extra_r_cents".to_string(), ext_r);
+        }
+        if ext_s != 0 {
+            extra_cents.insert("extra_s_cents".to_string(), ext_s);
+        }
+
+        let z_raw = cell(row, 25);
+        let reported_total_cents = parse_cents(&z_raw);
+
+        parsed.push(WorkerRecord {
+            period: period.to_string(),
+            plaza,
+            full_name: display_name,
+            ci: if vacant { String::new() } else { ci_digits },
+            cargo: if e.is_empty() {
+                "Cargo importado".to_string()
+            } else {
+                e
+            },
+            estamento: estamento.clone(),
+            category: if b.is_empty() {
+                "T".to_string()
+            } else {
+                b.to_ascii_uppercase()
+            },
+            salary_group,
+            vinculo: vinculo.clone(),
+            sex,
+            age_bracket,
+            basic_cents: f_money,
+            seniority_years: cell(row, 6).parse::<u16>().unwrap_or(0),
+            seniority_cents: money(row, 7),
+            special_conditions_cents: money(row, 12) + money(row, 13),
+            sium_cents: money(row, 14),
+            maestria_cents: money(row, 15),
+            teaching_cat_cents: money(row, 16),
+            as_doc_cents: money(row, 19),
+            hospitalized_patients_cents: money(row, 20),
+            c_espc_cents: money(row, 21),
+            g_elec_cents: money(row, 22),
+            ptes_hosp_cents: money(row, 23),
+            guayabo_cents: money(row, 24),
+            reported_total_cents,
+            vacant,
+            in_mission,
+            extra_cents,
+        });
+    }
+    parsed
+}
+
+fn summarize_sheet_preview(
+    sheet_name: String,
+    rows: &[Vec<String>],
+) -> (SheetPreviewInfo, usize, Vec<bool>, Vec<String>, usize) {
+    let (target_period, target_label, needs_year) = infer_period_from_sheet_name(&sheet_name);
+    if looks_like_real_a_aa_layout(rows) {
+        let workers = parse_real_layout_rows(rows, &target_period);
+        let covered_count = workers.iter().filter(|w| !w.vacant).count();
+        let vacant_count = workers.len().saturating_sub(covered_count);
+        let total_cents: i64 = workers.iter().map(WorkerRecord::computed_total_cents).sum();
+        let audit_diff_count = workers
+            .iter()
+            .filter(|w| {
+                w.reported_total_cents
+                    .is_some_and(|rep| (rep - w.computed_total_cents()).abs() > 1)
+            })
+            .count();
+        let matched_fields = vec![true; FIXED_EXCEL_COLUMNS.len()];
+        let matched_header_names: Vec<String> = FIXED_EXCEL_COLUMNS
+            .iter()
+            .map(|f| f.excel_header.to_string())
+            .collect();
+        let info = SheetPreviewInfo {
+            sheet_name,
+            target_period,
+            target_label,
+            needs_year,
+            selected: true,
+            plazas_count: workers.len(),
+            covered_count,
+            vacant_count,
+            total_cents,
+            audit_diff_count,
+            workers,
+        };
+        return (info, 2, matched_fields, matched_header_names, 26);
+    }
+
+    let (headers, header_row, col_map, workers) = build_workers_from_rows(rows, &target_period);
+    let matched_fields: Vec<bool> = col_map.iter().map(Option::is_some).collect();
+    let matched_header_names: Vec<String> = col_map
+        .iter()
+        .map(|opt| {
+            opt.and_then(|ci| headers.get(ci))
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default()
+        })
+        .collect();
+    let detected = headers.iter().filter(|h| !h.trim().is_empty()).count();
+    let covered_count = workers.iter().filter(|w| !w.vacant).count();
+    let vacant_count = workers.len().saturating_sub(covered_count);
+    let total_cents: i64 = workers.iter().map(WorkerRecord::computed_total_cents).sum();
+    let audit_diff_count = workers
+        .iter()
+        .filter(|w| {
+            w.reported_total_cents
+                .is_some_and(|rep| (rep - w.computed_total_cents()).abs() > 1)
+        })
+        .count();
+    let info = SheetPreviewInfo {
+        sheet_name,
+        target_period,
+        target_label,
+        needs_year,
+        selected: true,
+        plazas_count: workers.len(),
+        covered_count,
+        vacant_count,
+        total_cents,
+        audit_diff_count,
+        workers,
+    };
+    (info, header_row, matched_fields, matched_header_names, detected)
+}
+
 pub fn inspect_import_file(path: &Path) -> Result<ImportFileSummary, String> {
     use calamine::{open_workbook_auto, Reader};
 
@@ -4609,22 +5632,37 @@ pub fn inspect_import_file(path: &Path) -> Result<ImportFileSummary, String> {
         .to_ascii_lowercase();
     let is_binary_excel = matches!(ext.as_str(), "xlsx" | "xls" | "xlsm" | "xlsb" | "ods");
 
-    let (sheet_name, rows): (String, Vec<Vec<String>>) = if is_binary_excel {
+    let mut sheets = Vec::new();
+    let mut header_row = 1usize;
+    let mut matched_fields = vec![false; FIXED_EXCEL_COLUMNS.len()];
+    let mut matched_header_names = vec![String::new(); FIXED_EXCEL_COLUMNS.len()];
+    let mut detected_columns = 0usize;
+
+    if is_binary_excel {
         let mut wb = open_workbook_auto(path)
             .map_err(|e| format!("No se pudo abrir el libro Excel: {e}"))?;
-        let first_sheet = wb
-            .sheet_names()
-            .first()
-            .cloned()
-            .ok_or_else(|| "El archivo Excel no contiene hojas.".to_string())?;
-        let range = wb
-            .worksheet_range(&first_sheet)
-            .map_err(|e| format!("No se pudo leer la hoja '{first_sheet}': {e}"))?;
-        let data = range
-            .rows()
-            .map(|r| r.iter().map(cell_to_text).collect::<Vec<_>>())
-            .collect::<Vec<_>>();
-        (first_sheet, data)
+        let names = wb.sheet_names().to_vec();
+        if names.is_empty() {
+            return Err("El archivo Excel no contiene hojas.".to_string());
+        }
+        for name in names {
+            if let Ok(range) = wb.worksheet_range(&name) {
+                let data = range
+                    .rows()
+                    .map(|r| r.iter().map(cell_to_text).collect::<Vec<_>>())
+                    .collect::<Vec<_>>();
+                let (info, hrow, mfields, mnames, det) = summarize_sheet_preview(name, &data);
+                if sheets.is_empty() {
+                    header_row = hrow;
+                    matched_fields = mfields;
+                    matched_header_names = mnames;
+                    detected_columns = det;
+                }
+                if info.plazas_count > 0 || sheets.is_empty() {
+                    sheets.push(info);
+                }
+            }
+        }
     } else {
         let bytes = fs::read(path).map_err(|e| format!("No se pudo abrir el archivo: {e}"))?;
         let text = String::from_utf8_lossy(&bytes);
@@ -4645,26 +5683,27 @@ pub fn inspect_import_file(path: &Path) -> Result<ImportFileSummary, String> {
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
-        ("Texto".to_string(), data)
-    };
+        let (info, hrow, mfields, mnames, det) =
+            summarize_sheet_preview("Texto".to_string(), &data);
+        header_row = hrow;
+        matched_fields = mfields;
+        matched_header_names = mnames;
+        detected_columns = det;
+        sheets.push(info);
+    }
 
-    let (headers, header_row, col_map, parsed_workers) =
-        build_workers_from_rows(&rows, ACTIVE_PERIOD);
-    let matched_fields: Vec<bool> = col_map.iter().map(Option::is_some).collect();
-    let matched_header_names: Vec<String> = col_map
-        .iter()
-        .map(|opt| {
-            opt.and_then(|ci| headers.get(ci))
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default()
-        })
-        .collect();
+    let first = sheets
+        .first()
+        .ok_or_else(|| "No se encontraron datos válidos en el archivo.".to_string())?;
+    let sheet_name = first.sheet_name.clone();
+    let needs_year = sheets.iter().any(|s| s.needs_year);
+    let parsed_workers = first.workers.clone();
     let matched_columns = matched_fields.iter().filter(|&&m| m).count();
     let covered_count = parsed_workers.iter().filter(|w| !w.vacant).count();
     let vacant_count = parsed_workers.len().saturating_sub(covered_count);
     let total_payroll_cents: i64 = parsed_workers
         .iter()
-        .map(|w| w.reported_total_cents.unwrap_or_else(|| w.total_cents()))
+        .map(WorkerRecord::computed_total_cents)
         .sum();
     let preview_audit = rebuild_audit_items(&parsed_workers, &[]);
     let preview_errors = preview_audit
@@ -4681,7 +5720,7 @@ pub fn inspect_import_file(path: &Path) -> Result<ImportFileSummary, String> {
         sheet_name,
         header_row,
         size_bytes: meta.len(),
-        detected_columns: headers.iter().filter(|h| !h.trim().is_empty()).count(),
+        detected_columns,
         matched_columns,
         data_rows_estimate: parsed_workers.len(),
         covered_count,
@@ -4692,6 +5731,9 @@ pub fn inspect_import_file(path: &Path) -> Result<ImportFileSummary, String> {
         matched_fields,
         matched_header_names,
         parsed_workers,
+        sheets,
+        import_year: "2026".to_string(),
+        needs_year,
     })
 }
 

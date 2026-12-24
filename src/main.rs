@@ -1,24 +1,28 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod core;
+mod db;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::f32::consts::TAU;
 use std::rc::Rc;
 use std::time::Duration;
 
 use slint::{Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::core::{
-    AccentPreset, ActivityEntry, AuditItem, ColAlign, DensityMode, NavPage, PlantillaFilter,
-    Preferences, Role, ScaleRow, Severity, SortColumn, TextScale, ThemeMode, UserAccount,
-    WorkerRecord, ACTIVE_MONTH, ACTIVE_PERIOD, CATEGORIES, ESTAMENTOS, FIXED_EXCEL_COLUMNS,
-    OLDER_MONTH, OLDER_PERIOD, PREV_MONTH, PREV_PERIOD,
+    AccentPreset, ActivityEntry, AuditItem, ColAlign, DashboardWidget, DensityMode, NavPage,
+    PlantillaFilter, Preferences, Role, ScaleRow, SchemaColumnDef, SchemaDataType, Severity,
+    SortColumn, TextScale, ThemeMode, UserAccount, WorkerRecord, ACTIVE_MONTH, ACTIVE_PERIOD,
+    CATEGORIES, ESTAMENTOS, FIXED_EXCEL_COLUMNS, OLDER_MONTH, OLDER_PERIOD, PREV_MONTH,
+    PREV_PERIOD,
 };
 
 slint::include_modules!();
 
 struct AppState {
+    db: Option<db::Database>,
     users: Vec<UserAccount>,
     current_user: Option<usize>,
     active_page: NavPage,
@@ -32,6 +36,19 @@ struct AppState {
     audit_type_filter: String,
     scales: Vec<ScaleRow>,
     scale_search: String,
+    schema_cols: Vec<SchemaColumnDef>,
+    editing_schema_key: Option<String>,
+    dashboard_widgets: Vec<DashboardWidget>,
+    editing_widget_id: Option<usize>,
+    collapsed_estamentos: HashSet<String>,
+    selected_plazas: HashSet<String>,
+    selected_audit_ids: HashSet<usize>,
+    selected_users: HashSet<String>,
+    selected_scales: HashSet<String>,
+    selected_schema_keys: HashSet<String>,
+    pending_delete_kind: String,
+    pending_delete_key: String,
+    pending_delete_require_text: String,
     filter: PlantillaFilter,
     sort_col: SortColumn,
     sort_asc: bool,
@@ -55,6 +72,7 @@ struct AppState {
     import_preview_open: bool,
     import_errors_expanded: bool,
     import_status_text: String,
+    import_year_input: String,
     pending_resolve_id: Option<usize>,
     pending_ignore_id: Option<usize>,
     table_settings_target: i32,
@@ -63,37 +81,75 @@ struct AppState {
 
 impl AppState {
     fn new() -> Self {
-        let workers = core::demo_workers();
-        let closed_snapshots = core::build_closed_snapshots(&workers);
-        let audit = core::demo_audit_items(&workers);
-        let scales = core::demo_scales();
-        let prefs = core::load_preferences();
+        let seed_workers = core::demo_workers();
+        let closed_snapshots = core::build_closed_snapshots(&seed_workers);
+        let db = db::Database::open_default().ok();
+        if let Some(ref conn) = db {
+            let _ = conn.seed_if_empty(&closed_snapshots);
+        }
+
+        let workers = db
+            .as_ref()
+            .and_then(|c| c.load_workers_for_period(ACTIVE_PERIOD).ok())
+            .filter(|v| !v.is_empty())
+            .unwrap_or(seed_workers);
+        let users = db
+            .as_ref()
+            .and_then(|c| c.load_users().ok())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(core::demo_users);
+        let audit = db
+            .as_ref()
+            .and_then(|c| c.load_audit().ok())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| core::demo_audit_items(&workers));
+        let scales = db
+            .as_ref()
+            .and_then(|c| c.load_scales().ok())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(core::demo_scales);
+        let schema_cols = db
+            .as_ref()
+            .and_then(|c| c.load_schema_columns().ok())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(core::default_schema_columns);
+        let dashboard_widgets = db
+            .as_ref()
+            .and_then(|c| c.load_dashboard_widgets().ok())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(core::default_dashboard_widgets);
+        let prefs = db
+            .as_ref()
+            .and_then(db::Database::load_prefs_kv)
+            .unwrap_or_else(core::load_preferences);
         let sort_col = SortColumn::from_index(prefs.nomina_sort_col);
         let sort_asc = prefs.nomina_sort_asc;
         let system_accent = core::read_system_accent_rgb();
-        let init_msg = format!("Base ficticia cargada: 47 plazas y 8 alertas en {ACTIVE_MONTH}.");
+        let init_msg = format!("Base SQLite lista: {} plazas en {ACTIVE_MONTH}.", workers.len());
         let comp_msg =
             format!("Histórico cerrado disponible: {OLDER_MONTH}, {PREV_MONTH} y {ACTIVE_MONTH}.");
-        let activity = vec![
-            ActivityEntry {
-                timestamp: "08:00".to_string(),
-                actor: "sistema".to_string(),
-                action: init_msg,
-            },
-            ActivityEntry {
-                timestamp: "08:02".to_string(),
-                actor: "sistema".to_string(),
-                action: comp_msg,
-            },
-            ActivityEntry {
-                timestamp: "08:05".to_string(),
-                actor: "sistema".to_string(),
-                action: "Preferencias de apariencia y tablas restauradas.".to_string(),
-            },
-        ];
+        let activity = db
+            .as_ref()
+            .and_then(|c| c.load_activity(30).ok())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| {
+                vec![
+                    ActivityEntry {
+                        timestamp: "08:00".to_string(),
+                        actor: "sistema".to_string(),
+                        action: init_msg,
+                    },
+                    ActivityEntry {
+                        timestamp: "08:02".to_string(),
+                        actor: "sistema".to_string(),
+                        action: comp_msg,
+                    },
+                ]
+            });
 
         Self {
-            users: core::demo_users(),
+            db,
+            users,
             current_user: None,
             active_page: NavPage::Dashboard,
             workers,
@@ -106,6 +162,19 @@ impl AppState {
             audit_type_filter: String::new(),
             scales,
             scale_search: String::new(),
+            schema_cols,
+            editing_schema_key: None,
+            dashboard_widgets,
+            editing_widget_id: None,
+            collapsed_estamentos: HashSet::new(),
+            selected_plazas: HashSet::new(),
+            selected_audit_ids: HashSet::new(),
+            selected_users: HashSet::new(),
+            selected_scales: HashSet::new(),
+            selected_schema_keys: HashSet::new(),
+            pending_delete_kind: String::new(),
+            pending_delete_key: String::new(),
+            pending_delete_require_text: String::new(),
             filter: PlantillaFilter::default(),
             sort_col,
             sort_asc,
@@ -129,6 +198,7 @@ impl AppState {
             import_preview_open: false,
             import_errors_expanded: false,
             import_status_text: String::new(),
+            import_year_input: "2026".to_string(),
             pending_resolve_id: None,
             pending_ignore_id: None,
             table_settings_target: 0,
@@ -177,18 +247,170 @@ impl AppState {
         let hours = 8 + (self.activity_seq / 60) % 12;
         self.activity_seq += 3;
         let actor = self.actor_name();
+        let text = action.into();
+        let ts = format!("{hours:02}:{mins:02}");
+        if let Some(ref conn) = self.db {
+            let _ = conn.append_activity(&ts, &actor, &text);
+        }
         self.activity.insert(
             0,
             ActivityEntry {
-                timestamp: format!("{hours:02}:{mins:02}"),
+                timestamp: ts,
                 actor,
-                action: action.into(),
+                action: text,
             },
         );
         if self.activity.len() > 24 {
             self.activity.truncate(24);
         }
     }
+
+    fn persist_workers_and_audit(&self) {
+        if let Some(ref conn) = self.db {
+            let _ = conn.save_workers_for_period(ACTIVE_PERIOD, &self.workers);
+            let _ = conn.save_audit(&self.audit);
+        }
+    }
+
+    fn persist_schema(&self) {
+        if let Some(ref conn) = self.db {
+            let _ = conn.save_schema_columns(&self.schema_cols);
+        }
+    }
+
+    fn persist_widgets(&self) {
+        if let Some(ref conn) = self.db {
+            let _ = conn.save_dashboard_widgets(&self.dashboard_widgets);
+        }
+    }
+
+    fn persist_users(&self) {
+        if let Some(ref conn) = self.db {
+            let _ = conn.save_users(&self.users);
+        }
+    }
+
+    fn persist_scales(&self) {
+        if let Some(ref conn) = self.db {
+            let _ = conn.save_scales(&self.scales);
+        }
+    }
+
+    fn persist_prefs_kv(&self) {
+        if let Some(ref conn) = self.db {
+            let _ = conn.save_prefs_kv(&self.prefs);
+        }
+    }
+
+    fn count_schema_col_data(&self, col_key: &str) -> usize {
+        if let Some(ref conn) = self.db {
+            let db_cnt = conn.count_extra_values_for_column(col_key).unwrap_or(0);
+            if db_cnt > 0 {
+                return db_cnt;
+            }
+        }
+        self.workers
+            .iter()
+            .filter(|w| w.column_money_cents(col_key) != 0)
+            .count()
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn set_windows_app_id() {
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SetCurrentProcessExplicitAppUserModelID(app_id: *const u16) -> i32;
+    }
+    let wide: Vec<u16> = "RH.Salud.Desktop.App\0".encode_utf16().collect();
+    unsafe {
+        let _ = SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn set_windows_app_id() {}
+
+fn copy_text_to_clipboard(text: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        if let Ok(mut child) = Command::new("clip").stdin(Stdio::piped()).spawn() {
+            if let Some(ref mut stdin) = child.stdin {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            return child.wait().is_ok();
+        }
+        false
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = text;
+        false
+    }
+}
+
+fn pie_palette_color(idx: usize) -> Color {
+    match idx % 6 {
+        0 => Color::from_rgb_u8(0x0f, 0x76, 0x54),
+        1 => Color::from_rgb_u8(0x02, 0x84, 0xc7),
+        2 => Color::from_rgb_u8(0x7c, 0x3a, 0xed),
+        3 => Color::from_rgb_u8(0xc2, 0x72, 0x0c),
+        4 => Color::from_rgb_u8(0x0d, 0x94, 0x88),
+        _ => Color::from_rgb_u8(0x64, 0x74, 0x8b),
+    }
+}
+
+fn build_pie_slices_svg(labels: &[String], values: &[f32]) -> Vec<PieSliceRow> {
+    let total: f32 = values.iter().copied().filter(|&v| v > 0.0).sum();
+    if total <= 0.0 {
+        return Vec::new();
+    }
+    let cx = 100.0_f32;
+    let cy = 100.0_f32;
+    let r = 82.0_f32;
+    let mut angle = -TAU / 4.0;
+    let mut out = Vec::new();
+    let non_zero: Vec<(usize, &String, f32)> = labels
+        .iter()
+        .zip(values.iter().copied())
+        .enumerate()
+        .filter(|(_, (_, v))| *v > 0.0)
+        .map(|(i, (l, v))| (i, l, v))
+        .collect();
+    for (idx, (_, label, val)) in non_zero.iter().enumerate() {
+        let frac = val / total;
+        let sweep = frac * TAU;
+        let end = angle + sweep;
+        let path = if non_zero.len() == 1 || frac >= 0.999 {
+            format!(
+                "M {cx:.1} {top:.1} A {r:.1} {r:.1} 0 1 1 {cx:.1} {bot:.1} \
+                 A {r:.1} {r:.1} 0 1 1 {cx:.1} {top:.1} Z",
+                top = cy - r,
+                bot = cy + r,
+            )
+        } else {
+            let x1 = cx + r * angle.cos();
+            let y1 = cy + r * angle.sin();
+            let x2 = cx + r * end.cos();
+            let y2 = cy + r * end.sin();
+            let large = i32::from(sweep > TAU / 2.0);
+            format!(
+                "M {cx:.1} {cy:.1} L {x1:.1} {y1:.1} A {r:.1} {r:.1} 0 {large} 1 \
+                 {x2:.1} {y2:.1} Z"
+            )
+        };
+        let pct = (frac * 100.0).round() as i32;
+        out.push(PieSliceRow {
+            label: label.as_str().into(),
+            value_label: format!("{val:.0} ({pct}%)").into(),
+            svg_path: path.into(),
+            color: pie_palette_color(idx),
+        });
+        angle = end;
+    }
+    out
 }
 
 fn build_label() -> String {
@@ -197,7 +419,7 @@ fn build_label() -> String {
         Some(label) if !label.trim().is_empty() => {
             format!("RH Salud v{version} · {}", label.trim())
         }
-        _ => format!("RH Salud v{version} · build 23 (local)"),
+        _ => format!("RH Salud v{version} · build 33 (local)"),
     }
 }
 
@@ -413,7 +635,10 @@ fn sync_workers(ui: &AppWindow, state: &AppState) {
         .iter()
         .map(|w| w.seniority_cents + w.additionals_total_cents())
         .sum();
-    let total_sum: i64 = filtered.iter().map(|w| w.total_cents()).sum();
+    let total_sum: i64 = filtered
+        .iter()
+        .map(|w| w.total_cents_with_schema(&state.schema_cols))
+        .sum();
 
     let rows: Vec<WorkerRow> = filtered
         .iter()
@@ -433,18 +658,78 @@ fn sync_workers(ui: &AppWindow, state: &AppState) {
             night_label: core::format_cents(w.special_conditions_cents).into(),
             other_label: core::format_cents(w.additional_fixed_cents()).into(),
             additionals_label: core::format_cents(w.additionals_total_cents()).into(),
-            total_label: core::format_cents(w.total_cents()).into(),
+            total_label: core::format_cents(w.total_cents_with_schema(&state.schema_cols)).into(),
             vacant: w.vacant,
             in_mission: w.in_mission,
             has_error: err_plazas.contains(w.plaza.as_str()),
         })
         .collect();
 
+    let filtered_owned: Vec<WorkerRecord> = filtered.iter().map(|w| (*w).clone()).collect();
+    let group_summaries = core::summarize_estamento_groups(&filtered_owned);
+    let mut plantilla_items: Vec<PlantillaListRow> = Vec::new();
+    for g in group_summaries {
+        let collapsed = state.collapsed_estamentos.contains(&g.estamento);
+        plantilla_items.push(PlantillaListRow {
+            is_group: true,
+            collapsed,
+            selected: false,
+            group_title: g.estamento.as_str().into(),
+            group_counts: format!(
+                "{} plazas · {} cub. · {} vac. · {} misión · {} plur.",
+                g.plazas, g.covered, g.vacant, g.in_mission, g.pluriempleo
+            )
+            .into(),
+            plaza: "".into(),
+            full_name: "".into(),
+            ci: "".into(),
+            cargo: "".into(),
+            estamento: g.estamento.as_str().into(),
+            category: "".into(),
+            salary_group: "".into(),
+            vinculo: "".into(),
+            basic_label: "".into(),
+            seniority_label: "".into(),
+            additionals_label: "".into(),
+            total_label: "".into(),
+            vacant: false,
+            has_error: false,
+        });
+        if !collapsed {
+            for w in filtered.iter().filter(|w| w.estamento == g.estamento) {
+                let total_c = w.total_cents_with_schema(&state.schema_cols);
+                plantilla_items.push(PlantillaListRow {
+                    is_group: false,
+                    collapsed: false,
+                    selected: state.selected_plazas.contains(&w.plaza),
+                    group_title: "".into(),
+                    group_counts: "".into(),
+                    plaza: w.plaza.as_str().into(),
+                    full_name: w.full_name.as_str().into(),
+                    ci: w.ci.as_str().into(),
+                    cargo: w.cargo.as_str().into(),
+                    estamento: w.estamento.as_str().into(),
+                    category: w.category.as_str().into(),
+                    salary_group: w.salary_group.as_str().into(),
+                    vinculo: w.vinculo.as_str().into(),
+                    basic_label: core::format_cents(w.basic_cents).into(),
+                    seniority_label: core::format_cents(w.seniority_cents).into(),
+                    additionals_label: core::format_cents(w.additionals_total_cents()).into(),
+                    total_label: core::format_cents(total_c).into(),
+                    vacant: w.vacant,
+                    has_error: err_plazas.contains(w.plaza.as_str()),
+                });
+            }
+        }
+    }
+
     ui.set_filtered_workers_count(rows.len() as i32);
     ui.set_filtered_basic_sum(core::format_cents(basic_sum).into());
     ui.set_filtered_other_sum(core::format_cents(other_sum).into());
     ui.set_filtered_total_sum(core::format_cents(total_sum).into());
     ui.set_workers(ModelRc::new(VecModel::from(rows)));
+    ui.set_plantilla_items(ModelRc::new(VecModel::from(plantilla_items)));
+    ui.set_selected_plazas_count(state.selected_plazas.len() as i32);
 
     ui.set_worker_search(state.filter.query.as_str().into());
     ui.set_worker_status_filter(state.filter.status.as_str().into());
@@ -675,9 +960,11 @@ fn sync_users_and_activity(ui: &AppWindow, state: &AppState) {
             is_admin: u.role == Role::Admin,
             can_export: core::can_user_export(u),
             active: u.active,
+            selected: state.selected_users.contains(&u.username),
         })
         .collect();
     ui.set_user_rows(ModelRc::new(VecModel::from(users)));
+    ui.set_selected_users_count(state.selected_users.len() as i32);
     ui.set_admin_tab(state.admin_tab);
 
     let mut acts_ref: Vec<&ActivityEntry> = state.activity.iter().collect();
@@ -697,6 +984,134 @@ fn sync_users_and_activity(ui: &AppWindow, state: &AppState) {
         })
         .collect();
     ui.set_activity_rows(ModelRc::new(VecModel::from(acts)));
+}
+
+fn sync_schema_cols(ui: &AppWindow, state: &AppState) {
+    let mut cols: Vec<&SchemaColumnDef> = state.schema_cols.iter().collect();
+    let sc = state.prefs.schema_sort_col;
+    let asc = state.prefs.schema_sort_asc;
+    cols.sort_by(|a, b| {
+        let ord = match sc {
+            1 => a.display_name.cmp(&b.display_name),
+            2 => a.data_type.label().cmp(b.data_type.label()),
+            3 => a.excel_source.cmp(&b.excel_source),
+            4 => a.visible.cmp(&b.visible),
+            5 => a.sum_in_total.cmp(&b.sum_in_total),
+            _ => a.sort_order.cmp(&b.sort_order),
+        };
+        if asc {
+            ord
+        } else {
+            ord.reverse()
+        }
+    });
+    let rows: Vec<SchemaColRow> = cols
+        .iter()
+        .map(|c| SchemaColRow {
+            key: c.key.as_str().into(),
+            display_name: c.display_name.as_str().into(),
+            data_type_label: c.data_type.label().into(),
+            data_type_code: c.data_type.code().into(),
+            note: c.note.as_str().into(),
+            sort_order: c.sort_order,
+            visible: c.visible,
+            sum_in_total: c.sum_in_total,
+            excel_source: c.excel_source.as_str().into(),
+            is_provisional: c.is_provisional,
+            is_system: c.is_system,
+            selected: state.selected_schema_keys.contains(&c.key),
+        })
+        .collect();
+    ui.set_schema_col_rows(ModelRc::new(VecModel::from(rows)));
+    ui.set_schema_sort_col(sc);
+    ui.set_schema_sort_asc(asc);
+    ui.set_selected_schema_count(state.selected_schema_keys.len() as i32);
+    let src_opts: Vec<SharedString> = state
+        .schema_cols
+        .iter()
+        .map(|c| format!("{} ({})", c.display_name, c.key).into())
+        .collect();
+    ui.set_widget_source_options(ModelRc::new(VecModel::from(src_opts)));
+}
+
+fn sync_dashboard_widgets(ui: &AppWindow, state: &AppState) {
+    let mut widgets: Vec<&DashboardWidget> = state.dashboard_widgets.iter().collect();
+    widgets.sort_by_key(|w| (w.sort_order, w.id));
+    let defs: Vec<DashboardWidgetDefRow> = widgets
+        .iter()
+        .map(|w| {
+            let kind_lbl = match w.kind.as_str() {
+                "bar" => "Barras",
+                "pie" => "Pastel",
+                "line" => "Línea",
+                _ => "KPI",
+            };
+            let metric_lbl = match w.metric.as_str() {
+                "sum" => "Suma",
+                "avg" => "Promedio",
+                _ => "Conteo",
+            };
+            DashboardWidgetDefRow {
+                id: w.id as i32,
+                kind: w.kind.as_str().into(),
+                kind_label: kind_lbl.into(),
+                title: w.title.as_str().into(),
+                source_col: w.source_col.as_str().into(),
+                group_by: w.group_by.as_str().into(),
+                metric: w.metric.as_str().into(),
+                metric_label: metric_lbl.into(),
+                visible: w.visible,
+            }
+        })
+        .collect();
+    ui.set_dashboard_widget_defs(ModelRc::new(VecModel::from(defs)));
+
+    let mut kpis = Vec::new();
+    let mut charts = Vec::new();
+    for w in widgets.into_iter().filter(|w| w.visible) {
+        if w.kind == "kpi" {
+            let val = core::compute_widget_kpi(w, &state.workers, &state.schema_cols);
+            let sub = format!("{} · {}", w.metric, w.source_col);
+            kpis.push(DashboardKpiRow {
+                id: w.id as i32,
+                title: w.title.as_str().into(),
+                value: val.into(),
+                subtitle: sub.into(),
+            });
+        } else {
+            let (labels, values) =
+                core::compute_widget_series(w, &state.workers, &state.schema_cols);
+            let pie_slices = if w.kind == "pie" {
+                build_pie_slices_svg(&labels, &values)
+            } else {
+                Vec::new()
+            };
+            let total_sum: f32 = values.iter().copied().sum();
+            let metric_lbl = match w.metric.as_str() {
+                "sum" => "Suma",
+                "avg" => "Promedio",
+                _ => "Conteo",
+            };
+            charts.push(DashboardChartRow {
+                id: w.id as i32,
+                kind: w.kind.as_str().into(),
+                title: w.title.as_str().into(),
+                subtitle: format!("Agrupado por {} · {metric_lbl}", w.group_by).into(),
+                metric_label: metric_lbl.into(),
+                total_label: format!("{total_sum:.0}").into(),
+                labels: ModelRc::new(VecModel::from(
+                    labels
+                        .into_iter()
+                        .map(SharedString::from)
+                        .collect::<Vec<_>>(),
+                )),
+                values: ModelRc::new(VecModel::from(values)),
+                pie_slices: ModelRc::new(VecModel::from(pie_slices)),
+            });
+        }
+    }
+    ui.set_custom_kpi_cards(ModelRc::new(VecModel::from(kpis)));
+    ui.set_custom_chart_cards(ModelRc::new(VecModel::from(charts)));
 }
 
 fn sync_table_settings(ui: &AppWindow, state: &AppState) {
@@ -786,6 +1201,17 @@ fn sync_table_settings(ui: &AppWindow, state: &AppState) {
     ui.set_mapping_widths(ModelRc::new(VecModel::from(
         state.prefs.mapping_widths.to_vec(),
     )));
+    ui.set_schema_align(ModelRc::new(VecModel::from(
+        state
+            .prefs
+            .schema_align
+            .iter()
+            .map(|a| *a as i32)
+            .collect::<Vec<_>>(),
+    )));
+    ui.set_schema_widths(ModelRc::new(VecModel::from(
+        state.prefs.schema_widths.to_vec(),
+    )));
 
     let target = state.table_settings_target;
     let title = match target {
@@ -795,6 +1221,7 @@ fn sync_table_settings(ui: &AppWindow, state: &AppState) {
         4 => "Ajustes de tabla — Auditoría",
         5 => "Ajustes de tabla — Usuarios",
         6 => "Ajustes de tabla — Mapeo de columnas",
+        7 => "Ajustes de tabla — Esquema fijo",
         _ => "Ajustes de tabla — Plantilla / Nómina",
     };
     ui.set_table_settings_target(target);
@@ -917,6 +1344,23 @@ fn sync_table_settings(ui: &AppWindow, state: &AppState) {
                     align: state.prefs.mapping_align[i] as i32,
                     is_sorted: state.prefs.mapping_sort_col == i as i32,
                     sort_asc: state.prefs.mapping_sort_asc,
+                    can_toggle: false,
+                    visible: true,
+                    toggle_bit: -1,
+                })
+                .collect()
+        }
+        7 => {
+            let names = ["Orden", "Nombre", "Tipo", "Origen Excel", "Visible", "Suma total"];
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, n)| TableSettingRow {
+                    col_index: i as i32,
+                    name: (*n).into(),
+                    align: state.prefs.schema_align[i] as i32,
+                    is_sorted: state.prefs.schema_sort_col == i as i32,
+                    sort_asc: state.prefs.schema_sort_asc,
                     can_toggle: false,
                     visible: true,
                     toggle_bit: -1,
@@ -1177,6 +1621,30 @@ fn sync_import_export(ui: &AppWindow, state: &AppState) {
         ui.set_import_preview_header_row(info.header_row as i32);
         ui.set_import_preview_errors(info.preview_errors as i32);
         ui.set_import_preview_warnings(info.preview_warnings as i32);
+        let sheet_rows: Vec<ImportSheetRow> = info
+            .sheets
+            .iter()
+            .enumerate()
+            .map(|(idx, sh)| ImportSheetRow {
+                index: idx as i32,
+                sheet_name: sh.sheet_name.as_str().into(),
+                target_label: sh.target_label.as_str().into(),
+                needs_year: sh.needs_year,
+                selected: sh.selected,
+                plazas_count: sh.plazas_count as i32,
+                covered_count: sh.covered_count as i32,
+                vacant_count: sh.vacant_count as i32,
+                total_label: core::format_cents(sh.total_cents).into(),
+                diff_count: sh.audit_diff_count as i32,
+            })
+            .collect();
+        let sel_cnt = info.sheets.iter().filter(|s| s.selected).count();
+        let diff_sum: usize = info.sheets.iter().map(|s| s.audit_diff_count).sum();
+        ui.set_import_sheets(ModelRc::new(VecModel::from(sheet_rows)));
+        ui.set_import_selected_count(sel_cnt as i32);
+        ui.set_import_needs_year(info.needs_year);
+        ui.set_import_year_input(state.import_year_input.as_str().into());
+        ui.set_import_total_diff_z(diff_sum as i32);
     } else {
         ui.set_import_file_name("".into());
         ui.set_import_file_summary("".into());
@@ -1191,6 +1659,11 @@ fn sync_import_export(ui: &AppWindow, state: &AppState) {
         ui.set_import_preview_header_row(0);
         ui.set_import_preview_errors(0);
         ui.set_import_preview_warnings(0);
+        ui.set_import_sheets(ModelRc::new(VecModel::from(Vec::<ImportSheetRow>::new())));
+        ui.set_import_selected_count(0);
+        ui.set_import_needs_year(false);
+        ui.set_import_year_input(state.import_year_input.as_str().into());
+        ui.set_import_total_diff_z(0);
     }
 
     ui.set_import_preview_open(state.import_preview_open);
@@ -1271,10 +1744,12 @@ fn sync_all(ui: &AppWindow, state: &mut AppState) {
     apply_preferences(ui, state);
     sync_session(ui, state);
     sync_dashboard(ui, state);
+    sync_dashboard_widgets(ui, state);
     sync_workers(ui, state);
     sync_audit(ui, state);
     sync_comparison(ui, state);
     sync_scales(ui, state);
+    sync_schema_cols(ui, state);
     sync_users_and_activity(ui, state);
     sync_table_settings(ui, state);
     sync_import_export(ui, state);
@@ -1282,6 +1757,7 @@ fn sync_all(ui: &AppWindow, state: &mut AppState) {
 
 fn persist_prefs(ui: &AppWindow, toast_timer: &Timer, state: &mut AppState, action: &str) {
     apply_preferences(ui, state);
+    state.persist_prefs_kv();
     state.log_activity(action);
     sync_users_and_activity(ui, state);
     if let Err(err) = core::save_preferences(&state.prefs) {
@@ -1319,14 +1795,14 @@ fn route_page_target(st: &mut AppState, app: &AppWindow, page: NavPage) {
     match page {
         NavPage::Escalas => {
             st.active_page = NavPage::Usuarios;
-            st.admin_tab = 1;
-            app.set_admin_tab(1);
+            st.admin_tab = 0;
+            app.set_admin_tab(0);
             app.set_active_page(NavPage::Usuarios as i32);
         }
         NavPage::ImportarExportar => {
             st.active_page = NavPage::Usuarios;
-            st.admin_tab = 2;
-            app.set_admin_tab(2);
+            st.admin_tab = 3;
+            app.set_admin_tab(3);
             app.set_active_page(NavPage::Usuarios as i32);
         }
         other => {
@@ -1796,43 +2272,20 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let mut st = state.borrow_mut();
             let w = width_px.clamp(42, 640);
             let ci = col_idx.max(0) as usize;
-            match table_idx {
-                1 => {
-                    if ci < st.prefs.comp_widths.len() {
-                        st.prefs.comp_widths[ci] = w;
-                    }
-                }
-                2 => {
-                    if ci < st.prefs.scale_widths.len() {
-                        st.prefs.scale_widths[ci] = w;
-                    }
-                }
-                3 => {
-                    if ci < st.prefs.activity_widths.len() {
-                        st.prefs.activity_widths[ci] = w;
-                    }
-                }
-                4 => {
-                    if ci < st.prefs.audit_widths.len() {
-                        st.prefs.audit_widths[ci] = w;
-                    }
-                }
-                5 => {
-                    if ci < st.prefs.users_widths.len() {
-                        st.prefs.users_widths[ci] = w;
-                    }
-                }
-                6 => {
-                    if ci < st.prefs.mapping_widths.len() {
-                        st.prefs.mapping_widths[ci] = w;
-                    }
-                }
-                _ => {
-                    if ci < st.prefs.nomina_widths.len() {
-                        st.prefs.nomina_widths[ci] = w;
-                    }
-                }
+            let widths = match table_idx {
+                1 => &mut st.prefs.comp_widths,
+                2 => &mut st.prefs.scale_widths,
+                3 => &mut st.prefs.activity_widths,
+                4 => &mut st.prefs.audit_widths,
+                5 => &mut st.prefs.users_widths,
+                6 => &mut st.prefs.mapping_widths,
+                7 => &mut st.prefs.schema_widths,
+                _ => &mut st.prefs.nomina_widths,
+            };
+            if let Some(slot) = widths.get_mut(ci) {
+                *slot = w;
             }
+            st.persist_prefs_kv();
             let _ = core::save_preferences(&st.prefs);
             sync_table_settings(&app, &st);
         });
@@ -1874,7 +2327,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_open_table_settings(move |table_idx| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            st.table_settings_target = table_idx.clamp(0, 6);
+            st.table_settings_target = table_idx.clamp(0, 7);
             sync_table_settings(&app, &st);
             app.set_table_settings_open(true);
         });
@@ -1888,43 +2341,20 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let mut st = state.borrow_mut();
             let align = ColAlign::from_index(align_idx);
             let ci = col_idx.max(0) as usize;
-            match table_idx {
-                1 => {
-                    if ci < st.prefs.comp_align.len() {
-                        st.prefs.comp_align[ci] = align;
-                    }
-                }
-                2 => {
-                    if ci < st.prefs.scale_align.len() {
-                        st.prefs.scale_align[ci] = align;
-                    }
-                }
-                3 => {
-                    if ci < st.prefs.activity_align.len() {
-                        st.prefs.activity_align[ci] = align;
-                    }
-                }
-                4 => {
-                    if ci < st.prefs.audit_align.len() {
-                        st.prefs.audit_align[ci] = align;
-                    }
-                }
-                5 => {
-                    if ci < st.prefs.users_align.len() {
-                        st.prefs.users_align[ci] = align;
-                    }
-                }
-                6 => {
-                    if ci < st.prefs.mapping_align.len() {
-                        st.prefs.mapping_align[ci] = align;
-                    }
-                }
-                _ => {
-                    if ci < st.prefs.nomina_align.len() {
-                        st.prefs.nomina_align[ci] = align;
-                    }
-                }
+            let aligns = match table_idx {
+                1 => &mut st.prefs.comp_align,
+                2 => &mut st.prefs.scale_align,
+                3 => &mut st.prefs.activity_align,
+                4 => &mut st.prefs.audit_align,
+                5 => &mut st.prefs.users_align,
+                6 => &mut st.prefs.mapping_align,
+                7 => &mut st.prefs.schema_align,
+                _ => &mut st.prefs.nomina_align,
+            };
+            if let Some(slot) = aligns.get_mut(ci) {
+                *slot = align;
             }
+            st.persist_prefs_kv();
             let _ = core::save_preferences(&st.prefs);
             sync_table_settings(&app, &st);
         });
@@ -1938,6 +2368,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let mut st = state.borrow_mut();
             if (0..5).contains(&bit_idx) {
                 st.prefs.nomina_extra_cols ^= 1u8 << (bit_idx as u8);
+                st.persist_prefs_kv();
                 let _ = core::save_preferences(&st.prefs);
                 sync_table_settings(&app, &st);
             }
@@ -1956,11 +2387,13 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 st.sort_col = SortColumn::from_index(st.prefs.nomina_sort_col);
                 st.sort_asc = st.prefs.nomina_sort_asc;
             }
+            st.persist_prefs_kv();
             let _ = core::save_preferences(&st.prefs);
             sync_workers(&app, &st);
             sync_audit(&app, &st);
             sync_comparison(&app, &st);
             sync_scales(&app, &st);
+            sync_schema_cols(&app, &st);
             sync_users_and_activity(&app, &st);
             sync_import_export(&app, &st);
             sync_table_settings(&app, &st);
@@ -2206,6 +2639,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                         reported_total_cents: None,
                         vacant: false,
                         in_mission: false,
+                        extra_cents: HashMap::new(),
                     },
                 );
                 st.log_activity(format!("Alta registrada: {plaza} · {full_name}."));
@@ -2217,8 +2651,10 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
 
             let updated_audit = core::rebuild_audit_items(&st.workers, &st.audit);
             st.audit = updated_audit;
+            st.persist_workers_and_audit();
             app.set_worker_modal_open(false);
             sync_dashboard(&app, &st);
+            sync_dashboard_widgets(&app, &st);
             sync_workers(&app, &st);
             sync_audit(&app, &st);
             sync_comparison(&app, &st);
@@ -2275,6 +2711,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let next = core::rebuild_audit_items(&st.workers, &st.audit);
             let open_cnt = next.iter().filter(|a| a.is_open()).count();
             st.audit = next;
+            st.persist_workers_and_audit();
             st.log_activity(format!(
                 "Auditoría recalculada: {open_cnt} alerta(s) activa(s)."
             ));
@@ -2321,8 +2758,10 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 show_toast(&app, &timer, "No hay errores automáticos pendientes.", 1);
                 return;
             }
+            st.persist_workers_and_audit();
             st.log_activity(format!("Corrección en lote aplicada: {fixed} error(es)."));
             sync_dashboard(&app, &st);
+            sync_dashboard_widgets(&app, &st);
             sync_workers(&app, &st);
             sync_audit(&app, &st);
             sync_comparison(&app, &st);
@@ -2389,8 +2828,10 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                     core::apply_audit_fix(&mut st.workers, &mut item);
                     let desc = format!("{} ({})", item.title, item.plaza);
                     st.audit[i] = item;
+                    st.persist_workers_and_audit();
                     st.log_activity(format!("Corrección aplicada: {desc}."));
                     sync_dashboard(&app, &st);
+                    sync_dashboard_widgets(&app, &st);
                     sync_workers(&app, &st);
                     sync_audit(&app, &st);
                     sync_comparison(&app, &st);
@@ -2458,6 +2899,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 }
             }
             if let Some(desc) = label {
+                st.persist_workers_and_audit();
                 st.log_activity(format!("Alerta ignorada: {desc} · Motivo: {reason}."));
                 sync_dashboard(&app, &st);
                 sync_workers(&app, &st);
@@ -2485,8 +2927,10 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 core::undo_audit_change(&mut st.workers, &mut item);
                 let desc = format!("{} ({})", item.title, item.plaza);
                 st.audit[i] = item;
+                st.persist_workers_and_audit();
                 st.log_activity(format!("Cambio revertido en alerta: {desc}."));
                 sync_dashboard(&app, &st);
+                sync_dashboard_widgets(&app, &st);
                 sync_workers(&app, &st);
                 sync_audit(&app, &st);
                 sync_comparison(&app, &st);
@@ -2523,7 +2967,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             }
             st.inline_filter_kind.clear();
             app.set_filter_menu_open(false);
-            st.admin_tab = tab.clamp(0, 3);
+            st.admin_tab = tab.clamp(0, 4);
             app.set_admin_tab(st.admin_tab);
         });
     }
@@ -2608,6 +3052,8 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let touched = core::recalculate_workers_from_scales(&mut st.workers, &scales_copy);
             let next_audit = core::rebuild_audit_items(&st.workers, &st.audit);
             st.audit = next_audit;
+            st.persist_scales();
+            st.persist_workers_and_audit();
             st.log_activity(format!(
                 "Escala {grp} actualizada ({touched} plaza(s) activas recalculadas; \
                  meses cerrados intactos)."
@@ -2615,6 +3061,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             app.set_scale_modal_open(false);
             sync_scales(&app, &st);
             sync_dashboard(&app, &st);
+            sync_dashboard_widgets(&app, &st);
             sync_workers(&app, &st);
             sync_audit(&app, &st);
             sync_comparison(&app, &st);
@@ -2750,6 +3197,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 st.log_activity(format!("Usuario @{uname} creado ({}).", role.label()));
                 format!("Usuario @{uname} creado.")
             };
+            st.persist_users();
             app.set_user_modal_open(false);
             sync_users_and_activity(&app, &st);
             sync_session(&app, &st);
@@ -2783,6 +3231,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 } else {
                     format!("Usuario @{} desactivado.", target.username)
                 };
+                st.persist_users();
                 st.log_activity(msg.clone());
                 sync_users_and_activity(&app, &st);
                 show_toast(&app, &timer, &msg, 1);
@@ -2811,6 +3260,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 } else {
                     format!("Exportación deshabilitada para @{}.", target.username)
                 };
+                st.persist_users();
                 st.log_activity(msg.clone());
                 sync_users_and_activity(&app, &st);
                 show_toast(&app, &timer, &msg, 1);
@@ -3082,29 +3532,90 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 show_toast(&app, &timer, "Selecciona primero un archivo Excel.", 2);
                 return;
             };
-            if info.parsed_workers.is_empty() {
-                show_toast(&app, &timer, "El archivo no contiene filas válidas.", 2);
+            if info.parsed_workers.is_empty() && !info.sheets.iter().any(|s| s.selected) {
+                show_toast(&app, &timer, "Selecciona al menos una hoja con datos.", 2);
                 st.import_file = Some(info);
                 return;
             }
-            let count = info.parsed_workers.len();
-            let cov = info.covered_count;
-            let vac = info.vacant_count;
-            let payroll = core::format_cents(info.total_payroll_cents);
+            let year_clean = st.import_year_input.trim().to_string();
+            let valid_year = year_clean.len() == 4
+                && year_clean.starts_with("20")
+                && year_clean.chars().all(|c| c.is_ascii_digit());
+            if info.needs_year && !valid_year {
+                show_toast(
+                    &app,
+                    &timer,
+                    "Indica un año válido de 4 dígitos (ej. 2026).",
+                    2,
+                );
+                st.import_file = Some(info);
+                return;
+            }
             let fname = info.file_name;
-            st.workers = info.parsed_workers;
+            let mut imported_sheets = 0usize;
+            let mut total_plazas = 0usize;
+            let mut latest_workers: Option<Vec<WorkerRecord>> = None;
+            let mut last_cov = 0usize;
+            let mut last_vac = 0usize;
+            let mut last_payroll = 0i64;
+            for (idx, mut sh) in info.sheets.into_iter().enumerate() {
+                if !sh.selected || sh.workers.is_empty() {
+                    continue;
+                }
+                if sh.needs_year && valid_year {
+                    let mm = sh
+                        .target_period
+                        .split('-')
+                        .nth(1)
+                        .unwrap_or("02")
+                        .to_string();
+                    sh.target_period = format!("{year_clean}-{mm}");
+                    for w in &mut sh.workers {
+                        w.period = sh.target_period.clone();
+                    }
+                }
+                if let Some(ref conn) = st.db {
+                    let _ = conn.upsert_month(
+                        &sh.target_period,
+                        &sh.target_label,
+                        false,
+                        20 + idx as i32,
+                    );
+                    let _ = conn.save_workers_for_period(&sh.target_period, &sh.workers);
+                }
+                imported_sheets += 1;
+                total_plazas += sh.workers.len();
+                last_cov = sh.covered_count;
+                last_vac = sh.vacant_count;
+                last_payroll = sh.total_cents;
+                latest_workers = Some(sh.workers);
+            }
+            let chosen = latest_workers.unwrap_or(info.parsed_workers);
+            if imported_sheets == 0 {
+                total_plazas = chosen.len();
+                last_cov = info.covered_count;
+                last_vac = info.vacant_count;
+                last_payroll = info.total_payroll_cents;
+                imported_sheets = 1;
+            }
+            let payroll = core::format_cents(last_payroll);
+            st.workers = chosen;
             st.import_preview_open = false;
             let next_audit = core::rebuild_audit_items(&st.workers, &[]);
             let open_alerts = next_audit.iter().filter(|a| a.is_open()).count();
             st.import_errors_expanded = open_alerts > 0;
             st.audit = next_audit;
+            st.persist_workers_and_audit();
             let msg = format!(
-                "Importado {fname}: {count} plazas ({cov} cub., {vac} vac.) · \
-                 Nómina {payroll} CUP · {open_alerts} alerta(s)."
+                "Importado {fname}: {imported_sheets} hoja(s), {total_plazas} plaza(s) \
+                 ({last_cov} cub., {last_vac} vac.) · {payroll} CUP · {open_alerts} alerta(s)."
             );
             st.import_status_text = msg.clone();
-            st.log_activity(format!("Importación aplicada: {fname} ({count} plazas)."));
+            st.log_activity(format!(
+                "Importación SQLite: {fname} ({imported_sheets} hoja(s), {total_plazas} plazas)."
+            ));
             sync_dashboard(&app, &st);
+            sync_dashboard_widgets(&app, &st);
             sync_workers(&app, &st);
             sync_audit(&app, &st);
             sync_comparison(&app, &st);
@@ -3248,13 +3759,19 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 st.editing_plaza = None;
                 st.editing_username = None;
                 st.editing_scale_group = None;
+                st.editing_schema_key = None;
+                st.editing_widget_id = None;
                 st.pending_ignore_id = None;
+                st.pending_delete_kind.clear();
                 st.import_preview_open = false;
                 app.set_import_preview_open(false);
                 app.set_command_open(false);
                 app.set_worker_modal_open(false);
                 app.set_user_modal_open(false);
                 app.set_scale_modal_open(false);
+                app.set_schema_modal_open(false);
+                app.set_widget_modal_open(false);
+                app.set_delete_confirm_open(false);
                 app.set_audit_confirm_open(false);
                 app.set_audit_ignore_open(false);
                 app.set_table_settings_open(false);
@@ -3263,9 +3780,762 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             }
         });
     }
+
+    // Plantilla: grupos plegables de estamento (expandidos por defecto)
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_toggle_estamento_group(move |est: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let key = est.to_string();
+            if !st.collapsed_estamentos.remove(&key) {
+                st.collapsed_estamentos.insert(key);
+            }
+            sync_workers(&app, &st);
+        });
+    }
+
+    // Tabla unificada: selección de filas, barra contextual, copiar y confirmar borrado
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_toggle_row_select(move |table_idx, key: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let k = key.to_string();
+            match table_idx {
+                4 => {
+                    if let Ok(id) = k.parse::<usize>() {
+                        if !st.selected_audit_ids.remove(&id) {
+                            st.selected_audit_ids.insert(id);
+                        }
+                    }
+                    app.set_selected_audit_count(st.selected_audit_ids.len() as i32);
+                }
+                5 => {
+                    if !st.selected_users.remove(&k) {
+                        st.selected_users.insert(k);
+                    }
+                    sync_users_and_activity(&app, &st);
+                }
+                2 => {
+                    if !st.selected_scales.remove(&k) {
+                        st.selected_scales.insert(k);
+                    }
+                    app.set_selected_scales_count(st.selected_scales.len() as i32);
+                }
+                7 => {
+                    if !st.selected_schema_keys.remove(&k) {
+                        st.selected_schema_keys.insert(k);
+                    }
+                    sync_schema_cols(&app, &st);
+                }
+                _ => {
+                    if !st.selected_plazas.remove(&k) {
+                        st.selected_plazas.insert(k);
+                    }
+                    sync_workers(&app, &st);
+                }
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_clear_row_selection(move |table_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            match table_idx {
+                4 => {
+                    st.selected_audit_ids.clear();
+                    app.set_selected_audit_count(0);
+                }
+                5 => {
+                    st.selected_users.clear();
+                    sync_users_and_activity(&app, &st);
+                }
+                2 => {
+                    st.selected_scales.clear();
+                    app.set_selected_scales_count(0);
+                }
+                7 => {
+                    st.selected_schema_keys.clear();
+                    sync_schema_cols(&app, &st);
+                }
+                _ => {
+                    st.selected_plazas.clear();
+                    sync_workers(&app, &st);
+                }
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_copy_row_action(move |table_idx, key: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let st = state.borrow();
+            let k = key.as_str();
+            let text = match table_idx {
+                5 => st
+                    .users
+                    .iter()
+                    .find(|u| u.username == k)
+                    .map(|u| format!("{}\t{}\t{}", u.username, u.display_name, u.role.label())),
+                2 => st.scales.iter().find(|s| s.group == k).map(|s| {
+                    format!(
+                        "{}\t{}\t{}",
+                        s.group,
+                        core::format_cents(s.base_cents),
+                        core::format_cents(s.total_cents())
+                    )
+                }),
+                7 => st.schema_cols.iter().find(|c| c.key == k).map(|c| {
+                    format!("{}\t{}\t{}", c.display_name, c.key, c.excel_source)
+                }),
+                _ => st.workers.iter().find(|w| w.plaza == k).map(|w| {
+                    format!(
+                        "{}\t{}\t{}\t{}\t{}",
+                        w.plaza,
+                        w.full_name,
+                        w.ci,
+                        w.estamento,
+                        core::format_cents(w.total_cents_with_schema(&st.schema_cols))
+                    )
+                }),
+            };
+            if let Some(payload) = text {
+                let ok = copy_text_to_clipboard(&payload);
+                let msg = if ok {
+                    format!("Copiado al portapapeles: {k}")
+                } else {
+                    format!("Registro listo para copiar: {k}")
+                };
+                show_toast(&app, &timer, &msg, 1);
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_request_delete_row(move |table_idx, key: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                show_toast(&app, &timer, "Solo un administrador puede eliminar.", 2);
+                return;
+            }
+            let k = key.to_string();
+            st.pending_delete_require_text.clear();
+            match table_idx {
+                5 => {
+                    st.pending_delete_kind = "user".to_string();
+                    st.pending_delete_key = k.clone();
+                    app.set_dc_title("Eliminar usuario".into());
+                    app.set_dc_message(format!("Se eliminará la cuenta @{k}.").into());
+                }
+                7 => {
+                    let Some(col) = st.schema_cols.iter().find(|c| c.key == k).cloned() else {
+                        return;
+                    };
+                    if col.is_system {
+                        show_toast(
+                            &app,
+                            &timer,
+                            "Las columnas base del sistema se ocultan, no se eliminan.",
+                            2,
+                        );
+                        return;
+                    }
+                    let cnt = st.count_schema_col_data(&col.key);
+                    st.pending_delete_kind = "schema".to_string();
+                    st.pending_delete_key = col.key.clone();
+                    app.set_dc_title(format!("Eliminar columna «{}»", col.display_name).into());
+                    if cnt > 0 {
+                        st.pending_delete_require_text = col.display_name.clone();
+                        app.set_dc_message(
+                            format!(
+                                "Esta columna contiene {cnt} valor(es) guardado(s). \
+                                 Escribe «{}» para confirmar el borrado definitivo.",
+                                col.display_name
+                            )
+                            .into(),
+                        );
+                    } else {
+                        app.set_dc_message(
+                            format!(
+                                "Se eliminará la columna «{}» del esquema editable.",
+                                col.display_name
+                            )
+                            .into(),
+                        );
+                    }
+                }
+                _ => {
+                    st.pending_delete_kind = "worker".to_string();
+                    st.pending_delete_key = k.clone();
+                    app.set_dc_title("Eliminar plaza".into());
+                    app.set_dc_message(
+                        format!("Se eliminará la plaza {k} del mes activo.").into(),
+                    );
+                }
+            }
+            app.set_dc_require_text(st.pending_delete_require_text.as_str().into());
+            app.set_dc_typed_text("".into());
+            app.set_dc_error("".into());
+            app.set_delete_confirm_open(true);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_bulk_delete_selected(move |table_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                show_toast(&app, &timer, "Solo un administrador puede eliminar.", 2);
+                return;
+            }
+            st.pending_delete_require_text.clear();
+            let (kind, count, label) = match table_idx {
+                5 => ("bulk_users", st.selected_users.len(), "usuario(s)"),
+                _ => ("bulk_workers", st.selected_plazas.len(), "plaza(s)"),
+            };
+            if count == 0 {
+                return;
+            }
+            st.pending_delete_kind = kind.to_string();
+            st.pending_delete_key.clear();
+            app.set_dc_title(format!("Eliminar {count} {label}").into());
+            app.set_dc_message(
+                format!("Confirma para eliminar los {count} registros seleccionados.").into(),
+            );
+            app.set_dc_require_text("".into());
+            app.set_dc_typed_text("".into());
+            app.set_dc_error("".into());
+            app.set_delete_confirm_open(true);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_cancel_delete_modal(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.pending_delete_kind.clear();
+            st.pending_delete_key.clear();
+            st.pending_delete_require_text.clear();
+            app.set_delete_confirm_open(false);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_confirm_delete_modal(move |typed: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.pending_delete_require_text.is_empty()
+                && typed.trim() != st.pending_delete_require_text
+            {
+                app.set_dc_error("El texto no coincide con el nombre exacto.".into());
+                return;
+            }
+            let kind = std::mem::take(&mut st.pending_delete_kind);
+            let key = std::mem::take(&mut st.pending_delete_key);
+            st.pending_delete_require_text.clear();
+            match kind.as_str() {
+                "worker" => {
+                    st.workers.retain(|w| w.plaza != key);
+                    st.selected_plazas.remove(&key);
+                    let next_audit = core::rebuild_audit_items(&st.workers, &st.audit);
+                    st.audit = next_audit;
+                    st.persist_workers_and_audit();
+                    st.log_activity(format!("Plaza eliminada: {key}."));
+                    show_toast(&app, &timer, &format!("Plaza {key} eliminada."), 4);
+                }
+                "bulk_workers" => {
+                    let sel = std::mem::take(&mut st.selected_plazas);
+                    let n = sel.len();
+                    st.workers.retain(|w| !sel.contains(&w.plaza));
+                    let next_audit = core::rebuild_audit_items(&st.workers, &st.audit);
+                    st.audit = next_audit;
+                    st.persist_workers_and_audit();
+                    st.log_activity(format!("Eliminadas {n} plaza(s) seleccionadas."));
+                    show_toast(&app, &timer, &format!("{n} plaza(s) eliminadas."), 4);
+                }
+                "user" => {
+                    if key == "admin" {
+                        show_toast(&app, &timer, "No puedes eliminar la cuenta admin.", 2);
+                    } else {
+                        st.users.retain(|u| u.username != key);
+                        st.selected_users.remove(&key);
+                        st.persist_users();
+                        st.log_activity(format!("Usuario eliminado: @{key}."));
+                        show_toast(&app, &timer, &format!("Usuario @{key} eliminado."), 4);
+                    }
+                }
+                "bulk_users" => {
+                    let sel = std::mem::take(&mut st.selected_users);
+                    st.users
+                        .retain(|u| u.username == "admin" || !sel.contains(&u.username));
+                    st.persist_users();
+                    st.log_activity("Usuarios seleccionados eliminados.");
+                    show_toast(&app, &timer, "Usuarios actualizados.", 4);
+                }
+                "schema" => {
+                    if let Some(ref conn) = st.db {
+                        let _ = conn.delete_extra_values_for_column(&key);
+                    }
+                    st.schema_cols.retain(|c| c.key != key);
+                    for w in &mut st.workers {
+                        w.extra_cents.remove(&key);
+                    }
+                    st.selected_schema_keys.remove(&key);
+                    st.persist_schema();
+                    st.persist_workers_and_audit();
+                    st.log_activity(format!("Columna de esquema eliminada: {key}."));
+                    show_toast(&app, &timer, "Columna eliminada del esquema.", 4);
+                }
+                _ => {}
+            }
+            app.set_delete_confirm_open(false);
+            sync_all(&app, &mut st);
+        });
+    }
+
+    // Esquema fijo editable (CRUD + orden + visibilidad + suma en total)
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_sort_schema_by(move |col_idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            let c = col_idx.clamp(0, 5);
+            if st.prefs.schema_sort_col == c {
+                st.prefs.schema_sort_asc = !st.prefs.schema_sort_asc;
+            } else {
+                st.prefs.schema_sort_col = c;
+                st.prefs.schema_sort_asc = true;
+            }
+            st.persist_prefs_kv();
+            let _ = core::save_preferences(&st.prefs);
+            sync_schema_cols(&app, &st);
+            sync_table_settings(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_open_new_schema_col(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            st.editing_schema_key = None;
+            app.set_sc_is_new(true);
+            app.set_sc_key("".into());
+            app.set_sc_name("".into());
+            app.set_sc_type_code("money".into());
+            app.set_sc_note("".into());
+            app.set_sc_excel_source("".into());
+            app.set_sc_visible(true);
+            app.set_sc_sum_in_total(true);
+            app.set_sc_error("".into());
+            app.set_schema_modal_open(true);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_open_edit_schema_col(move |key: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            let Some(col) = st.schema_cols.iter().find(|c| c.key == key.as_str()).cloned() else {
+                return;
+            };
+            st.editing_schema_key = Some(col.key.clone());
+            app.set_sc_is_new(false);
+            app.set_sc_key(col.key.as_str().into());
+            app.set_sc_name(col.display_name.as_str().into());
+            app.set_sc_type_code(col.data_type.code().into());
+            app.set_sc_note(col.note.as_str().into());
+            app.set_sc_excel_source(col.excel_source.as_str().into());
+            app.set_sc_visible(col.visible);
+            app.set_sc_sum_in_total(col.sum_in_total);
+            app.set_sc_error("".into());
+            app.set_schema_modal_open(true);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_cancel_schema_modal(move || {
+            let Some(app) = weak.upgrade() else { return };
+            state.borrow_mut().editing_schema_key = None;
+            app.set_schema_modal_open(false);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_save_schema_modal(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            let name = app.get_sc_name().trim().to_string();
+            if name.is_empty() {
+                app.set_sc_error("El nombre visible es obligatorio.".into());
+                return;
+            }
+            let dt = SchemaDataType::from_code(&app.get_sc_type_code());
+            let note = app.get_sc_note().trim().to_string();
+            let excel = app.get_sc_excel_source().trim().to_string();
+            let vis = app.get_sc_visible();
+            let sum_tot = app.get_sc_sum_in_total();
+            if let Some(target_key) = st.editing_schema_key.take() {
+                if let Some(col) = st.schema_cols.iter_mut().find(|c| c.key == target_key) {
+                    col.display_name = name.clone();
+                    col.data_type = dt;
+                    col.note = note;
+                    col.excel_source = excel;
+                    col.visible = vis;
+                    col.sum_in_total = sum_tot;
+                    col.is_provisional = false;
+                }
+                st.log_activity(format!("Columna de esquema editada: {name}."));
+            } else {
+                let raw_key = app.get_sc_key().trim().to_ascii_lowercase();
+                let clean_key = if raw_key.is_empty() {
+                    name.to_ascii_lowercase()
+                        .chars()
+                        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                        .collect::<String>()
+                } else {
+                    raw_key
+                };
+                if st.schema_cols.iter().any(|c| c.key == clean_key) {
+                    app.set_sc_error("Ya existe una columna con esa clave.".into());
+                    return;
+                }
+                let next_ord = st
+                    .schema_cols
+                    .iter()
+                    .map(|c| c.sort_order)
+                    .max()
+                    .unwrap_or(0)
+                    + 1;
+                st.schema_cols.push(SchemaColumnDef {
+                    key: clean_key,
+                    display_name: name.clone(),
+                    data_type: dt,
+                    note,
+                    sort_order: next_ord,
+                    visible: vis,
+                    sum_in_total: sum_tot,
+                    excel_source: excel,
+                    is_provisional: false,
+                    is_system: false,
+                });
+                st.log_activity(format!("Columna añadida al esquema: {name}."));
+            }
+            st.persist_schema();
+            app.set_schema_modal_open(false);
+            sync_schema_cols(&app, &st);
+            sync_workers(&app, &st);
+            sync_dashboard_widgets(&app, &st);
+            sync_users_and_activity(&app, &st);
+            show_toast(&app, &timer, "Esquema guardado en SQLite.", 4);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_toggle_schema_visible(move |key: SharedString, v| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if let Some(col) = st.schema_cols.iter_mut().find(|c| c.key == key.as_str()) {
+                col.visible = v;
+            }
+            st.persist_schema();
+            sync_schema_cols(&app, &st);
+            sync_workers(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_toggle_schema_sum(move |key: SharedString, v| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if let Some(col) = st.schema_cols.iter_mut().find(|c| c.key == key.as_str()) {
+                col.sum_in_total = v;
+            }
+            st.persist_schema();
+            sync_schema_cols(&app, &st);
+            sync_workers(&app, &st);
+            sync_dashboard_widgets(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_move_schema_col(move |key: SharedString, dir| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.schema_cols.sort_by_key(|c| c.sort_order);
+            if let Some(idx) = st.schema_cols.iter().position(|c| c.key == key.as_str()) {
+                let target = if dir < 0 {
+                    idx.saturating_sub(1)
+                } else {
+                    (idx + 1).min(st.schema_cols.len().saturating_sub(1))
+                };
+                if target != idx {
+                    st.schema_cols.swap(idx, target);
+                    for (i, col) in st.schema_cols.iter_mut().enumerate() {
+                        col.sort_order = (i + 1) as i32;
+                    }
+                    st.persist_schema();
+                    sync_schema_cols(&app, &st);
+                }
+            }
+        });
+    }
+
+    // Editar dashboard (KPIs y gráficos SlintPlot configurables)
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_open_new_widget(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            st.editing_widget_id = None;
+            app.set_wm_title_text("".into());
+            app.set_wm_kind("bar".into());
+            app.set_wm_source_col("total_a_cobrar_cents".into());
+            app.set_wm_group_by("estamento".into());
+            app.set_wm_metric("sum".into());
+            app.set_wm_error("".into());
+            app.set_widget_modal_open(true);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_open_edit_widget(move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            let Some(w) = st.dashboard_widgets.iter().find(|w| w.id as i32 == id).cloned() else {
+                return;
+            };
+            st.editing_widget_id = Some(w.id);
+            app.set_wm_title_text(w.title.as_str().into());
+            app.set_wm_kind(w.kind.as_str().into());
+            app.set_wm_source_col(w.source_col.as_str().into());
+            app.set_wm_group_by(w.group_by.as_str().into());
+            app.set_wm_metric(w.metric.as_str().into());
+            app.set_wm_error("".into());
+            app.set_widget_modal_open(true);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_cancel_widget_modal(move || {
+            let Some(app) = weak.upgrade() else { return };
+            state.borrow_mut().editing_widget_id = None;
+            app.set_widget_modal_open(false);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_save_widget_modal(move || {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if !st.is_admin() {
+                return;
+            }
+            let title = app.get_wm_title_text().trim().to_string();
+            if title.is_empty() {
+                app.set_wm_error("Escribe un título para el bloque.".into());
+                return;
+            }
+            let kind = app.get_wm_kind().trim().to_string();
+            let source_col = app.get_wm_source_col().trim().to_string();
+            let group_by = app.get_wm_group_by().trim().to_string();
+            let metric = app.get_wm_metric().trim().to_string();
+            if let Some(eid) = st.editing_widget_id.take() {
+                if let Some(w) = st.dashboard_widgets.iter_mut().find(|w| w.id == eid) {
+                    w.title = title;
+                    w.kind = kind;
+                    w.source_col = source_col;
+                    w.group_by = group_by;
+                    w.metric = metric;
+                }
+            } else {
+                let next_id = st.dashboard_widgets.iter().map(|w| w.id).max().unwrap_or(0) + 1;
+                let next_ord = st
+                    .dashboard_widgets
+                    .iter()
+                    .map(|w| w.sort_order)
+                    .max()
+                    .unwrap_or(0)
+                    + 1;
+                st.dashboard_widgets.push(DashboardWidget {
+                    id: next_id,
+                    kind,
+                    title,
+                    source_col,
+                    group_by,
+                    metric,
+                    sort_order: next_ord,
+                    visible: true,
+                });
+            }
+            st.persist_widgets();
+            app.set_widget_modal_open(false);
+            sync_dashboard_widgets(&app, &st);
+            show_toast(&app, &timer, "Dashboard actualizado y guardado.", 4);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_toggle_widget_visible(move |id, v| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if let Some(w) = st.dashboard_widgets.iter_mut().find(|w| w.id as i32 == id) {
+                w.visible = v;
+            }
+            st.persist_widgets();
+            sync_dashboard_widgets(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_move_widget(move |id, dir| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.dashboard_widgets.sort_by_key(|w| (w.sort_order, w.id));
+            if let Some(idx) = st
+                .dashboard_widgets
+                .iter()
+                .position(|w| w.id as i32 == id)
+            {
+                let target = if dir < 0 {
+                    idx.saturating_sub(1)
+                } else {
+                    (idx + 1).min(st.dashboard_widgets.len().saturating_sub(1))
+                };
+                if target != idx {
+                    st.dashboard_widgets.swap(idx, target);
+                    for (i, w) in st.dashboard_widgets.iter_mut().enumerate() {
+                        w.sort_order = (i + 1) as i32;
+                    }
+                    st.persist_widgets();
+                    sync_dashboard_widgets(&app, &st);
+                }
+            }
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        let timer = Rc::clone(toast_timer);
+        ui.on_delete_widget(move |id| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.dashboard_widgets.retain(|w| w.id as i32 != id);
+            st.persist_widgets();
+            sync_dashboard_widgets(&app, &st);
+            show_toast(&app, &timer, "Bloque quitado del Dashboard.", 1);
+        });
+    }
+
+    // Importación multi-hoja: seleccionar hojas y año si falta
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_toggle_import_sheet(move |idx| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if let Some(ref mut info) = st.import_file {
+                if let Some(sh) = info.sheets.get_mut(idx.max(0) as usize) {
+                    sh.selected = !sh.selected;
+                }
+            }
+            sync_import_export(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_set_all_import_sheets(move |selected| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            if let Some(ref mut info) = st.import_file {
+                for sh in &mut info.sheets {
+                    sh.selected = selected;
+                }
+            }
+            sync_import_export(&app, &st);
+        });
+    }
+
+    {
+        let weak = ui.as_weak();
+        let state = Rc::clone(state);
+        ui.on_set_import_year(move |year: SharedString| {
+            let Some(app) = weak.upgrade() else { return };
+            let mut st = state.borrow_mut();
+            st.import_year_input = year.to_string();
+            sync_import_export(&app, &st);
+        });
+    }
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    set_windows_app_id();
     let ui = AppWindow::new()?;
     slintplot::register!(ui);
 

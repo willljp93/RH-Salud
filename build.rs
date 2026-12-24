@@ -10,7 +10,7 @@ fn main() {
     #[cfg(windows)]
     {
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("assets/rh-salud.ico");
+        res.set_icon_with_id("assets/rh-salud.ico", "1");
         res.set("ProductName", "RH Salud");
         res.set("FileDescription", "RH Salud: plantilla y nómina de salud");
         res.set("LegalCopyright", "© 2026 William Jiménez Puentes");

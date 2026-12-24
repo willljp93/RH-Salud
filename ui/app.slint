@@ -1,5 +1,5 @@
 import { AboutSlint, LineEdit, Palette, ScrollView } from "std-widgets.slint";
-import { BarChart, HorizontalBarChart, ChartEngine, ChartTheme } from "@slintplot";
+import { BarChart, HorizontalBarChart, LineChart, ChartEngine, ChartTheme } from "@slintplot";
 
 export { ChartEngine, ChartTheme }
 
@@ -145,6 +145,7 @@ export struct UserRow {
     is_admin: bool,
     can_export: bool,
     active: bool,
+    selected: bool,
 }
 
 export struct ActivityRow {
@@ -159,6 +160,94 @@ export struct CommandResult {
     subtitle: string,
     target_page: int,
     query: string,
+}
+
+export struct PieSliceRow {
+    label: string,
+    value_label: string,
+    svg_path: string,
+    color: color,
+}
+
+export struct SchemaColRow {
+    key: string,
+    display_name: string,
+    data_type_label: string,
+    data_type_code: string,
+    note: string,
+    sort_order: int,
+    visible: bool,
+    sum_in_total: bool,
+    excel_source: string,
+    is_provisional: bool,
+    is_system: bool,
+    selected: bool,
+}
+
+export struct DashboardKpiRow {
+    id: int,
+    title: string,
+    value: string,
+    subtitle: string,
+}
+
+export struct DashboardChartRow {
+    id: int,
+    kind: string,
+    title: string,
+    subtitle: string,
+    metric_label: string,
+    total_label: string,
+    labels: [string],
+    values: [float],
+    pie_slices: [PieSliceRow],
+}
+
+export struct DashboardWidgetDefRow {
+    id: int,
+    kind: string,
+    kind_label: string,
+    title: string,
+    source_col: string,
+    group_by: string,
+    metric: string,
+    metric_label: string,
+    visible: bool,
+}
+
+export struct ImportSheetRow {
+    index: int,
+    sheet_name: string,
+    target_label: string,
+    needs_year: bool,
+    selected: bool,
+    plazas_count: int,
+    covered_count: int,
+    vacant_count: int,
+    total_label: string,
+    diff_count: int,
+}
+
+export struct PlantillaListRow {
+    is_group: bool,
+    collapsed: bool,
+    selected: bool,
+    group_title: string,
+    group_counts: string,
+    plaza: string,
+    full_name: string,
+    ci: string,
+    cargo: string,
+    estamento: string,
+    category: string,
+    salary_group: string,
+    vinculo: string,
+    basic_label: string,
+    seniority_label: string,
+    additionals_label: string,
+    total_label: string,
+    vacant: bool,
+    has_error: bool,
 }
 
 export global Theme {
@@ -497,6 +586,48 @@ component Icon inherits Rectangle {
         viewbox-width: 24; viewbox-height: 24;
         fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5";
+    }
+    if name == "copy": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
+        commands: "M9 9h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1";
+    }
+    if name == "trash": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
+        commands: "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6";
+    }
+    if name == "chevron-right": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
+        commands: "M9 6l6 6-6 6";
+    }
+    if name == "arrow-up": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
+        commands: "M12 19V5M6 11l6-6 6 6";
+    }
+    if name == "arrow-down": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
+        commands: "M12 5v14M6 13l6 6 6-6";
+    }
+    if name == "pie": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
+        commands: "M21 12A9 9 0 1 1 12 3v9zM15 3.5A9 9 0 0 1 20.5 9H15z";
+    }
+    if name == "line-chart": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
+        commands: "M3 3v18h18M7 15l4-4 3 3 5-6";
     }
 }
 
@@ -1614,9 +1745,281 @@ component ImportStatusCard inherits Card {
     }
 }
 
+component TableCheckBox inherits Rectangle {
+    in property <bool> checked: false;
+    callback toggled();
+
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    background: root.checked ? Theme.accent : (cb-ta.has-hover ? Theme.surface-hover : Theme.surface);
+    border-width: 1.5px;
+    border-color: root.checked ? Theme.accent : Theme.border-strong;
+
+    if root.checked: Icon {
+        x: 2px;
+        y: 2px;
+        name: "check";
+        size: 13px;
+        stroke-w: 2.6;
+        tint: Theme.on-accent;
+    }
+
+    cb-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+component TableContextBar inherits Rectangle {
+    in property <int> count: 0;
+    in property <bool> can-delete: false;
+    callback clear-selection();
+    callback delete-selected();
+
+    border-radius: 8px;
+    background: Theme.accent-soft;
+    border-width: 1px;
+    border-color: Theme.accent-border;
+    height: 36px;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Icon { name: "check"; size: 14px; tint: Theme.accent; }
+        }
+        Text {
+            text: root.count + " fila(s) seleccionada(s)";
+            font-size: Theme.font-xs;
+            font-weight: 700;
+            color: Theme.accent;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.can-delete: ActionBtn {
+            small: true;
+            danger: true;
+            icon-name: "trash";
+            label: "Eliminar seleccionadas";
+            clicked => { root.delete-selected(); }
+        }
+        ActionBtn {
+            small: true;
+            icon-name: "close";
+            label: "Deseleccionar";
+            clicked => { root.clear-selection(); }
+        }
+    }
+}
+
+component AdminGroupTab inherits Rectangle {
+    in property <string> icon-name: "layers";
+    in property <string> title: "";
+    in property <string> description: "";
+    in property <bool> active: false;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    border-radius: 9px;
+    background: root.active ? Theme.accent-soft : (agt-ta.has-hover ? Theme.surface-hover : Theme.surface);
+    border-width: root.active ? 1.5px : 1px;
+    border-color: root.active ? Theme.accent : Theme.border;
+    clip: true;
+
+    agt-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    name: root.icon-name;
+                    size: 16px;
+                    tint: root.active ? Theme.accent : Theme.text-muted;
+                }
+            }
+            Text {
+                text: root.title;
+                font-size: Theme.font-sm;
+                font-weight: 700;
+                color: root.active ? Theme.accent : Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+        }
+        if root.description != "": Text {
+            text: root.description;
+            font-size: 10px;
+            color: root.active ? Theme.text : Theme.text-subtle;
+            overflow: elide;
+        }
+    }
+
+    if root.active: Rectangle {
+        x: 0px;
+        y: parent.height - 3px;
+        width: 100%;
+        height: 3px;
+        background: Theme.accent;
+    }
+}
+
+component DynamicChartCard inherits Card {
+    in property <DashboardChartRow> chart;
+
+    clip: true;
+    min-height: 256px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 1px;
+                Text {
+                    text: root.chart.title;
+                    font-size: Theme.font-sub;
+                    font-weight: 700;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.chart.subtitle;
+                    font-size: Theme.font-xs;
+                    color: Theme.text-subtle;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Badge {
+                    text: root.chart.kind == "pie" ? "Pastel" : (root.chart.kind == "line" ? "Línea" : "Barras");
+                    bg: Theme.surface-alt;
+                    fg: Theme.text-muted;
+                    bd: Theme.border;
+                }
+            }
+        }
+
+        if root.chart.kind == "bar": BarChart {
+            vertical-stretch: 1;
+            min-height: 186px;
+            labels: root.chart.labels;
+            show-legend: false;
+            value-decimals: 0;
+            datasets: [
+                { label: root.chart.metric_label, values: root.chart.values, color: Theme.accent },
+            ];
+        }
+
+        if root.chart.kind == "line": LineChart {
+            vertical-stretch: 1;
+            min-height: 186px;
+            labels: root.chart.labels;
+            show-legend: false;
+            value-decimals: 0;
+            datasets: [
+                { label: root.chart.metric_label, values: root.chart.values, color: Theme.series-g1 },
+            ];
+        }
+
+        if root.chart.kind == "pie": HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 14px;
+            alignment: center;
+            Rectangle {
+                width: 170px;
+                height: 170px;
+                for s in root.chart.pie_slices: Path {
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: 200;
+                    viewbox-height: 200;
+                    commands: s.svg_path;
+                    fill: s.color;
+                    stroke: Theme.surface;
+                    stroke-width: 1.5;
+                }
+                Rectangle {
+                    x: 52px;
+                    y: 52px;
+                    width: 66px;
+                    height: 66px;
+                    border-radius: 33px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    Text {
+                        width: 100%;
+                        height: 100%;
+                        text: root.chart.total_label;
+                        font-size: Theme.font-sm;
+                        font-weight: 700;
+                        color: Theme.text;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 5px;
+                for s in root.chart.pie_slices: HorizontalLayout {
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 10px;
+                            height: 10px;
+                            border-radius: 3px;
+                            background: s.color;
+                        }
+                    }
+                    Text {
+                        text: s.label;
+                        font-size: Theme.font-xs;
+                        font-weight: 600;
+                        color: Theme.text;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: s.value_label;
+                        font-size: Theme.font-xs;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "RH Salud";
-    icon: @image-url("../assets/rh-salud-128.png");
+    icon: @image-url("../assets/rh-salud-256.png");
     min-width: 600px;
     min-height: 500px;
     preferred-width: 1320px;
@@ -1713,6 +2116,7 @@ export component AppWindow inherits Window {
     in-out property <[int]> audit-align: [1, 1, 0, 0, 1];
     in-out property <[int]> users-align: [0, 1, 1, 1];
     in-out property <[int]> mapping-align: [0, 0, 1, 0, 1];
+    in-out property <[int]> schema-align: [1, 0, 1, 1, 1, 1];
     in-out property <[int]> nomina-widths: [74, 210, 108, 136, 52, 64, 150, 92, 86, 92, 92, 104];
     in-out property <[int]> comp-widths: [180, 96, 96, 118, 118, 118];
     in-out property <[int]> scale-widths: [90, 126, 118, 118, 108, 126];
@@ -1720,6 +2124,54 @@ export component AppWindow inherits Window {
     in-out property <[int]> audit-widths: [96, 78, 185, 290, 190];
     in-out property <[int]> users-widths: [240, 130, 108, 96];
     in-out property <[int]> mapping-widths: [190, 200, 130, 190, 102];
+    in-out property <[int]> schema-widths: [64, 200, 104, 100, 88, 92];
+    in-out property <[PlantillaListRow]> plantilla-items: [];
+    in-out property <int> selected-plazas-count: 0;
+    in-out property <int> selected-audit-count: 0;
+    in-out property <int> selected-users-count: 0;
+    in-out property <int> selected-scales-count: 0;
+    in-out property <int> selected-schema-count: 0;
+    in-out property <[SchemaColRow]> schema-col-rows: [];
+    in-out property <int> schema-sort-col: 0;
+    in-out property <bool> schema-sort-asc: true;
+    in-out property <[string]> widget-source-options: [];
+    in-out property <[DashboardKpiRow]> custom-kpi-cards: [];
+    in-out property <[DashboardChartRow]> custom-chart-cards: [];
+    in-out property <[DashboardWidgetDefRow]> dashboard-widget-defs: [];
+    in-out property <[ImportSheetRow]> import-sheets: [];
+    in-out property <int> import-selected-count: 0;
+    in-out property <bool> import-needs-year: false;
+    in-out property <string> import-year-input: "2026";
+    in-out property <int> import-total-diff-z: 0;
+
+    // Modal confirmar borrado (fuerte para columnas con datos)
+    in-out property <bool> delete-confirm-open: false;
+    in-out property <string> dc-title: "Confirmar eliminación";
+    in-out property <string> dc-message: "";
+    in-out property <string> dc-require-text: "";
+    in-out property <string> dc-typed-text: "";
+    in-out property <string> dc-error: "";
+
+    // Modal columna de esquema fijo editable
+    in-out property <bool> schema-modal-open: false;
+    in-out property <bool> sc-is-new: false;
+    in-out property <string> sc-key: "";
+    in-out property <string> sc-name: "";
+    in-out property <string> sc-type-code: "money";
+    in-out property <string> sc-note: "";
+    in-out property <string> sc-excel-source: "";
+    in-out property <bool> sc-visible: true;
+    in-out property <bool> sc-sum-in-total: true;
+    in-out property <string> sc-error: "";
+
+    // Modal bloque configurable de dashboard
+    in-out property <bool> widget-modal-open: false;
+    in-out property <string> wm-title-text: "";
+    in-out property <string> wm-kind: "bar";
+    in-out property <string> wm-source-col: "total_a_cobrar_cents";
+    in-out property <string> wm-group-by: "estamento";
+    in-out property <string> wm-metric: "sum";
+    in-out property <string> wm-error: "";
 
     // Modal Ajustes de tabla
     in-out property <bool> table-settings-open: false;
@@ -1944,6 +2396,32 @@ export component AppWindow inherits Window {
     callback execute-command(int, string);
     callback dismiss-toast();
     callback close-overlays();
+    callback toggle-estamento-group(string);
+    callback toggle-row-select(int, string);
+    callback clear-row-selection(int);
+    callback copy-row-action(int, string);
+    callback request-delete-row(int, string);
+    callback bulk-delete-selected(int);
+    callback cancel-delete-modal();
+    callback confirm-delete-modal(string);
+    callback sort-schema-by(int);
+    callback open-new-schema-col();
+    callback open-edit-schema-col(string);
+    callback cancel-schema-modal();
+    callback save-schema-modal();
+    callback toggle-schema-visible(string, bool);
+    callback toggle-schema-sum(string, bool);
+    callback move-schema-col(string, int);
+    callback open-new-widget();
+    callback open-edit-widget(int);
+    callback cancel-widget-modal();
+    callback save-widget-modal();
+    callback toggle-widget-visible(int, bool);
+    callback move-widget(int, int);
+    callback delete-widget(int);
+    callback toggle-import-sheet(int);
+    callback set-all-import-sheets(bool);
+    callback set-import-year(string);
 
     public function focus-shortcuts() {
         key-scope.focus();
@@ -2627,254 +3105,178 @@ export component AppWindow inherits Window {
                                 }
                             }
 
-                            // 8 KPIs clicables (2x4 en escritorio, 4x2 en ventana estrecha)
+                            // Sección superior: Indicadores clave (KPIs)
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon { name: "layers"; size: 15px; tint: Theme.accent; }
+                                }
+                                Text {
+                                    text: "Indicadores clave del mes activo";
+                                    font-size: Theme.font-sub;
+                                    font-weight: 700;
+                                    color: Theme.text;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                if root.is-admin: ActionBtn {
+                                    small: true;
+                                    icon-name: "edit";
+                                    label: "Editar dashboard";
+                                    clicked => { root.set-admin-tab(4); root.navigate(6); }
+                                }
+                            }
+
+                            // 8 KPIs clicables (2x4 escritorio, 4x2 medio, 1 columna en ventana muy estrecha)
                             if !root.is-narrow: VerticalLayout {
                                 spacing: Theme.gap;
                                 HorizontalLayout {
                                     spacing: Theme.gap;
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Plazas totales";
-                                        value: root.kpi-plazas;
-                                        subtitle: root.kpi-plazas-detail;
-                                        icon-name: "layers";
-                                        icon-color: Theme.series-g1;
-                                        icon-bg: Theme.info-bg;
-                                        clicked => { root.filter-plantilla-by("status", ""); }
-                                    }
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Cubiertas / Vacantes";
-                                        value: root.kpi-covered;
-                                        subtitle: root.kpi-covered-detail;
-                                        icon-name: "check";
-                                        icon-color: Theme.ok;
-                                        icon-bg: Theme.ok-bg;
-                                        clicked => { root.filter-plantilla-by("status", "Vacantes"); }
-                                    }
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Mujeres (derivado del CI)";
-                                        value: root.kpi-women;
-                                        subtitle: root.kpi-women-detail;
-                                        icon-name: "users";
-                                        icon-color: Theme.series-women;
-                                        icon-bg: Theme.is-dark ? rgba(167, 139, 250, 0.14) : #f5f3ff;
-                                        clicked => { root.filter-plantilla-by("status", "Cubiertas"); }
-                                    }
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "En misión";
-                                        value: root.kpi-mission;
-                                        subtitle: root.kpi-mission-detail;
-                                        icon-name: "globe";
-                                        icon-color: Theme.series-g2;
-                                        icon-bg: Theme.is-dark ? rgba(45, 212, 191, 0.14) : #f0fdfa;
-                                        clicked => { root.filter-plantilla-by("mission", "1"); }
-                                    }
+                                    KpiCard { horizontal-stretch: 1; title: "Plazas totales"; value: root.kpi-plazas; subtitle: root.kpi-plazas-detail; icon-name: "layers"; icon-color: Theme.series-g1; icon-bg: Theme.info-bg; clicked => { root.filter-plantilla-by("status", ""); } }
+                                    KpiCard { horizontal-stretch: 1; title: "Cubiertas / Vacantes"; value: root.kpi-covered; subtitle: root.kpi-covered-detail; icon-name: "check"; icon-color: Theme.ok; icon-bg: Theme.ok-bg; clicked => { root.filter-plantilla-by("status", "Vacantes"); } }
+                                    KpiCard { horizontal-stretch: 1; title: "Mujeres (derivado del CI)"; value: root.kpi-women; subtitle: root.kpi-women-detail; icon-name: "users"; icon-color: Theme.series-women; icon-bg: Theme.is-dark ? rgba(167, 139, 250, 0.14) : #f5f3ff; clicked => { root.filter-plantilla-by("status", "Cubiertas"); } }
+                                    KpiCard { horizontal-stretch: 1; title: "En misión"; value: root.kpi-mission; subtitle: root.kpi-mission-detail; icon-name: "globe"; icon-color: Theme.series-g2; icon-bg: Theme.is-dark ? rgba(45, 212, 191, 0.14) : #f0fdfa; clicked => { root.filter-plantilla-by("mission", "1"); } }
                                 }
                                 HorizontalLayout {
                                     spacing: Theme.gap;
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Pluriempleo / Contrato";
-                                        value: root.kpi-links;
-                                        subtitle: root.kpi-links-detail;
-                                        icon-name: "briefcase";
-                                        icon-color: Theme.series-g4;
-                                        icon-bg: Theme.is-dark ? rgba(129, 140, 248, 0.14) : #eef2ff;
-                                        clicked => { root.filter-plantilla-by("vinculo", "Adicionales"); }
-                                    }
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Personas únicas por CI";
-                                        value: root.kpi-unique;
-                                        subtitle: root.kpi-unique-detail;
-                                        icon-name: "users";
-                                        icon-color: Theme.accent;
-                                        icon-bg: Theme.accent-soft;
-                                        clicked => { root.filter-plantilla-by("status", "Cubiertas"); }
-                                    }
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Nómina total mensual";
-                                        value: root.kpi-payroll;
-                                        subtitle: "Importe total en CUP";
-                                        icon-name: "dollar";
-                                        icon-color: Theme.ok;
-                                        icon-bg: Theme.ok-bg;
-                                        clicked => { root.filter-plantilla-by("status", "Cubiertas"); }
-                                    }
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Alertas pendientes";
-                                        value: root.kpi-alerts;
-                                        subtitle: root.kpi-alerts-detail;
-                                        icon-name: "shield";
-                                        danger: root.active-error-count > 0;
-                                        warning: root.active-error-count == 0 && root.active-warning-count > 0;
-                                        clicked => { root.filter-plantilla-by("errors", "1"); }
-                                    }
+                                    KpiCard { horizontal-stretch: 1; title: "Pluriempleo / Contrato"; value: root.kpi-links; subtitle: root.kpi-links-detail; icon-name: "briefcase"; icon-color: Theme.series-g4; icon-bg: Theme.is-dark ? rgba(129, 140, 248, 0.14) : #eef2ff; clicked => { root.filter-plantilla-by("vinculo", "Adicionales"); } }
+                                    KpiCard { horizontal-stretch: 1; title: "Personas únicas por CI"; value: root.kpi-unique; subtitle: root.kpi-unique-detail; icon-name: "users"; icon-color: Theme.accent; icon-bg: Theme.accent-soft; clicked => { root.filter-plantilla-by("status", "Cubiertas"); } }
+                                    KpiCard { horizontal-stretch: 1; title: "Nómina total mensual"; value: root.kpi-payroll; subtitle: "Importe total en CUP"; icon-name: "dollar"; icon-color: Theme.ok; icon-bg: Theme.ok-bg; clicked => { root.filter-plantilla-by("status", "Cubiertas"); } }
+                                    KpiCard { horizontal-stretch: 1; title: "Alertas pendientes"; value: root.kpi-alerts; subtitle: root.kpi-alerts-detail; icon-name: "shield"; danger: root.active-error-count > 0; warning: root.active-error-count == 0 && root.active-warning-count > 0; clicked => { root.filter-plantilla-by("errors", "1"); } }
                                 }
                             }
 
-                            if root.is-narrow: VerticalLayout {
+                            if root.is-narrow && !root.is-tiny: VerticalLayout {
                                 spacing: Theme.gap;
                                 HorizontalLayout {
                                     spacing: Theme.gap;
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Plazas totales";
-                                        value: root.kpi-plazas;
-                                        subtitle: root.kpi-plazas-detail;
-                                        icon-name: "layers";
-                                        icon-color: Theme.series-g1;
-                                        icon-bg: Theme.info-bg;
-                                        clicked => { root.filter-plantilla-by("status", ""); }
-                                    }
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Cubiertas / Vacantes";
-                                        value: root.kpi-covered;
-                                        subtitle: root.kpi-covered-detail;
-                                        icon-name: "check";
-                                        icon-color: Theme.ok;
-                                        icon-bg: Theme.ok-bg;
-                                        clicked => { root.filter-plantilla-by("status", "Vacantes"); }
-                                    }
+                                    KpiCard { horizontal-stretch: 1; title: "Plazas totales"; value: root.kpi-plazas; subtitle: root.kpi-plazas-detail; icon-name: "layers"; icon-color: Theme.series-g1; icon-bg: Theme.info-bg; clicked => { root.filter-plantilla-by("status", ""); } }
+                                    KpiCard { horizontal-stretch: 1; title: "Cubiertas / Vacantes"; value: root.kpi-covered; subtitle: root.kpi-covered-detail; icon-name: "check"; icon-color: Theme.ok; icon-bg: Theme.ok-bg; clicked => { root.filter-plantilla-by("status", "Vacantes"); } }
                                 }
                                 HorizontalLayout {
                                     spacing: Theme.gap;
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Mujeres (CI)";
-                                        value: root.kpi-women;
-                                        subtitle: root.kpi-women-detail;
-                                        icon-name: "users";
-                                        icon-color: Theme.series-women;
-                                        icon-bg: Theme.is-dark ? rgba(167, 139, 250, 0.14) : #f5f3ff;
-                                        clicked => { root.filter-plantilla-by("status", "Cubiertas"); }
-                                    }
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "En misión";
-                                        value: root.kpi-mission;
-                                        subtitle: root.kpi-mission-detail;
-                                        icon-name: "globe";
-                                        icon-color: Theme.series-g2;
-                                        icon-bg: Theme.is-dark ? rgba(45, 212, 191, 0.14) : #f0fdfa;
-                                        clicked => { root.filter-plantilla-by("mission", "1"); }
-                                    }
+                                    KpiCard { horizontal-stretch: 1; title: "Mujeres (CI)"; value: root.kpi-women; subtitle: root.kpi-women-detail; icon-name: "users"; icon-color: Theme.series-women; icon-bg: Theme.is-dark ? rgba(167, 139, 250, 0.14) : #f5f3ff; clicked => { root.filter-plantilla-by("status", "Cubiertas"); } }
+                                    KpiCard { horizontal-stretch: 1; title: "En misión"; value: root.kpi-mission; subtitle: root.kpi-mission-detail; icon-name: "globe"; icon-color: Theme.series-g2; icon-bg: Theme.is-dark ? rgba(45, 212, 191, 0.14) : #f0fdfa; clicked => { root.filter-plantilla-by("mission", "1"); } }
                                 }
                                 HorizontalLayout {
                                     spacing: Theme.gap;
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Pluriempleo / Contrato";
-                                        value: root.kpi-links;
-                                        subtitle: root.kpi-links-detail;
-                                        icon-name: "briefcase";
-                                        icon-color: Theme.series-g4;
-                                        icon-bg: Theme.is-dark ? rgba(129, 140, 248, 0.14) : #eef2ff;
-                                        clicked => { root.filter-plantilla-by("vinculo", "Adicionales"); }
-                                    }
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Personas únicas";
-                                        value: root.kpi-unique;
-                                        subtitle: root.kpi-unique-detail;
-                                        icon-name: "users";
-                                        icon-color: Theme.accent;
-                                        icon-bg: Theme.accent-soft;
-                                        clicked => { root.filter-plantilla-by("status", "Cubiertas"); }
-                                    }
+                                    KpiCard { horizontal-stretch: 1; title: "Pluriempleo / Contrato"; value: root.kpi-links; subtitle: root.kpi-links-detail; icon-name: "briefcase"; icon-color: Theme.series-g4; icon-bg: Theme.is-dark ? rgba(129, 140, 248, 0.14) : #eef2ff; clicked => { root.filter-plantilla-by("vinculo", "Adicionales"); } }
+                                    KpiCard { horizontal-stretch: 1; title: "Personas únicas"; value: root.kpi-unique; subtitle: root.kpi-unique-detail; icon-name: "users"; icon-color: Theme.accent; icon-bg: Theme.accent-soft; clicked => { root.filter-plantilla-by("status", "Cubiertas"); } }
                                 }
                                 HorizontalLayout {
                                     spacing: Theme.gap;
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Nómina mensual";
-                                        value: root.kpi-payroll;
-                                        subtitle: "Importe en CUP";
-                                        icon-name: "dollar";
-                                        icon-color: Theme.ok;
-                                        icon-bg: Theme.ok-bg;
-                                        clicked => { root.filter-plantilla-by("status", "Cubiertas"); }
-                                    }
-                                    KpiCard {
-                                        horizontal-stretch: 1;
-                                        title: "Alertas pendientes";
-                                        value: root.kpi-alerts;
-                                        subtitle: root.kpi-alerts-detail;
-                                        icon-name: "shield";
-                                        danger: root.active-error-count > 0;
-                                        warning: root.active-error-count == 0 && root.active-warning-count > 0;
-                                        clicked => { root.filter-plantilla-by("errors", "1"); }
-                                    }
+                                    KpiCard { horizontal-stretch: 1; title: "Nómina mensual"; value: root.kpi-payroll; subtitle: "Importe en CUP"; icon-name: "dollar"; icon-color: Theme.ok; icon-bg: Theme.ok-bg; clicked => { root.filter-plantilla-by("status", "Cubiertas"); } }
+                                    KpiCard { horizontal-stretch: 1; title: "Alertas pendientes"; value: root.kpi-alerts; subtitle: root.kpi-alerts-detail; icon-name: "shield"; danger: root.active-error-count > 0; warning: root.active-error-count == 0 && root.active-warning-count > 0; clicked => { root.filter-plantilla-by("errors", "1"); } }
                                 }
                             }
 
-                            // Fila superior de gráficos SlintPlot
-                            if !root.is-narrow: HorizontalLayout {
+                            if root.is-tiny: VerticalLayout {
                                 spacing: Theme.gap;
-                                EstamentoChartCard {
-                                    horizontal-stretch: 6;
-                                    labels: root.est-labels;
-                                    covered: root.est-covered;
-                                    vacant: root.est-vacant;
-                                    bar-clicked(i) => { root.chart-estamento-clicked(i); }
-                                }
-                                GroupChartCard {
-                                    horizontal-stretch: 4;
-                                    labels: root.group-labels;
-                                    counts: root.group-counts;
-                                    bar-clicked(i) => { root.chart-group-clicked(i); }
+                                KpiCard { title: "Plazas totales"; value: root.kpi-plazas; subtitle: root.kpi-plazas-detail; icon-name: "layers"; icon-color: Theme.series-g1; icon-bg: Theme.info-bg; clicked => { root.filter-plantilla-by("status", ""); } }
+                                KpiCard { title: "Cubiertas / Vacantes"; value: root.kpi-covered; subtitle: root.kpi-covered-detail; icon-name: "check"; icon-color: Theme.ok; icon-bg: Theme.ok-bg; clicked => { root.filter-plantilla-by("status", "Vacantes"); } }
+                                KpiCard { title: "Mujeres (CI)"; value: root.kpi-women; subtitle: root.kpi-women-detail; icon-name: "users"; icon-color: Theme.series-women; icon-bg: Theme.is-dark ? rgba(167, 139, 250, 0.14) : #f5f3ff; clicked => { root.filter-plantilla-by("status", "Cubiertas"); } }
+                                KpiCard { title: "En misión"; value: root.kpi-mission; subtitle: root.kpi-mission-detail; icon-name: "globe"; icon-color: Theme.series-g2; icon-bg: Theme.is-dark ? rgba(45, 212, 191, 0.14) : #f0fdfa; clicked => { root.filter-plantilla-by("mission", "1"); } }
+                                KpiCard { title: "Pluriempleo / Contrato"; value: root.kpi-links; subtitle: root.kpi-links-detail; icon-name: "briefcase"; icon-color: Theme.series-g4; icon-bg: Theme.is-dark ? rgba(129, 140, 248, 0.14) : #eef2ff; clicked => { root.filter-plantilla-by("vinculo", "Adicionales"); } }
+                                KpiCard { title: "Personas únicas"; value: root.kpi-unique; subtitle: root.kpi-unique-detail; icon-name: "users"; icon-color: Theme.accent; icon-bg: Theme.accent-soft; clicked => { root.filter-plantilla-by("status", "Cubiertas"); } }
+                                KpiCard { title: "Nómina mensual"; value: root.kpi-payroll; subtitle: "Importe en CUP"; icon-name: "dollar"; icon-color: Theme.ok; icon-bg: Theme.ok-bg; clicked => { root.filter-plantilla-by("status", "Cubiertas"); } }
+                                KpiCard { title: "Alertas pendientes"; value: root.kpi-alerts; subtitle: root.kpi-alerts-detail; icon-name: "shield"; danger: root.active-error-count > 0; warning: root.active-error-count == 0 && root.active-warning-count > 0; clicked => { root.filter-plantilla-by("errors", "1"); } }
+                            }
+
+                            // KPIs personalizados definidos desde Administración > Editar dashboard
+                            if root.custom-kpi-cards.length > 0 && !root.is-narrow: HorizontalLayout {
+                                spacing: Theme.gap;
+                                for ck in root.custom-kpi-cards: KpiCard {
+                                    horizontal-stretch: 1;
+                                    title: ck.title;
+                                    value: ck.value;
+                                    subtitle: ck.subtitle;
+                                    icon-name: "dollar";
+                                    icon-color: Theme.accent;
+                                    icon-bg: Theme.accent-soft;
+                                    clicked => { root.navigate(1); }
                                 }
                             }
-                            if root.is-narrow: VerticalLayout {
+                            if root.custom-kpi-cards.length > 0 && root.is-narrow: VerticalLayout {
                                 spacing: Theme.gap;
-                                EstamentoChartCard {
-                                    labels: root.est-labels;
-                                    covered: root.est-covered;
-                                    vacant: root.est-vacant;
-                                    bar-clicked(i) => { root.chart-estamento-clicked(i); }
-                                }
-                                GroupChartCard {
-                                    labels: root.group-labels;
-                                    counts: root.group-counts;
-                                    bar-clicked(i) => { root.chart-group-clicked(i); }
+                                for ck in root.custom-kpi-cards: KpiCard {
+                                    title: ck.title;
+                                    value: ck.value;
+                                    subtitle: ck.subtitle;
+                                    icon-name: "dollar";
+                                    icon-color: Theme.accent;
+                                    icon-bg: Theme.accent-soft;
+                                    clicked => { root.navigate(1); }
                                 }
                             }
 
-                            // Fila inferior de gráficos SlintPlot
-                            if !root.is-narrow: HorizontalLayout {
-                                spacing: Theme.gap;
-                                PayrollChartCard {
-                                    horizontal-stretch: 5;
-                                    labels: root.pay-labels;
-                                    values: root.pay-values;
-                                    total-label: root.kpi-payroll;
-                                }
-                                AgeSexChartCard {
-                                    horizontal-stretch: 5;
-                                    labels: root.age-labels;
-                                    women: root.age-women;
-                                    men: root.age-men;
-                                    bar-clicked(i) => { root.chart-age-clicked(i); }
-                                }
-                            }
-                            if root.is-narrow: VerticalLayout {
-                                spacing: Theme.gap;
-                                PayrollChartCard {
-                                    labels: root.pay-labels;
-                                    values: root.pay-values;
-                                    total-label: root.kpi-payroll;
-                                }
-                                AgeSexChartCard {
-                                    labels: root.age-labels;
-                                    women: root.age-women;
-                                    men: root.age-men;
-                                    bar-clicked(i) => { root.chart-age-clicked(i); }
+                            // Separador visual marcado entre zona KPI y zona de gráficos
+                            Rectangle { height: 6px; }
+                            Rectangle { height: 1px; background: Theme.border-strong; }
+
+                            Rectangle {
+                                border-radius: 12px;
+                                background: Theme.surface-alt;
+                                border-width: 1px;
+                                border-color: Theme.border;
+
+                                VerticalLayout {
+                                    padding: Theme.pad;
+                                    spacing: Theme.gap;
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Icon { name: "line-chart"; size: 15px; tint: Theme.accent; }
+                                        }
+                                        Text {
+                                            text: "Análisis gráfico interactivo (SlintPlot)";
+                                            font-size: Theme.font-sub;
+                                            font-weight: 700;
+                                            color: Theme.text;
+                                            horizontal-stretch: 1;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: "Distribuciones y métricas configurables";
+                                            font-size: Theme.font-xs;
+                                            color: Theme.text-subtle;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    // Fila superior de gráficos SlintPlot
+                                    if !root.is-narrow: HorizontalLayout {
+                                        spacing: Theme.gap;
+                                        EstamentoChartCard { horizontal-stretch: 6; labels: root.est-labels; covered: root.est-covered; vacant: root.est-vacant; bar-clicked(i) => { root.chart-estamento-clicked(i); } }
+                                        GroupChartCard { horizontal-stretch: 4; labels: root.group-labels; counts: root.group-counts; bar-clicked(i) => { root.chart-group-clicked(i); } }
+                                    }
+                                    if root.is-narrow: VerticalLayout {
+                                        spacing: Theme.gap;
+                                        EstamentoChartCard { labels: root.est-labels; covered: root.est-covered; vacant: root.est-vacant; bar-clicked(i) => { root.chart-estamento-clicked(i); } }
+                                        GroupChartCard { labels: root.group-labels; counts: root.group-counts; bar-clicked(i) => { root.chart-group-clicked(i); } }
+                                    }
+
+                                    // Fila inferior de gráficos SlintPlot
+                                    if !root.is-narrow: HorizontalLayout {
+                                        spacing: Theme.gap;
+                                        PayrollChartCard { horizontal-stretch: 5; labels: root.pay-labels; values: root.pay-values; total-label: root.kpi-payroll; }
+                                        AgeSexChartCard { horizontal-stretch: 5; labels: root.age-labels; women: root.age-women; men: root.age-men; bar-clicked(i) => { root.chart-age-clicked(i); } }
+                                    }
+                                    if root.is-narrow: VerticalLayout {
+                                        spacing: Theme.gap;
+                                        PayrollChartCard { labels: root.pay-labels; values: root.pay-values; total-label: root.kpi-payroll; }
+                                        AgeSexChartCard { labels: root.age-labels; women: root.age-women; men: root.age-men; bar-clicked(i) => { root.chart-age-clicked(i); } }
+                                    }
+
+                                    // Gráficos personalizados (Barras / Pastel / Línea)
+                                    if root.custom-chart-cards.length > 0: VerticalLayout {
+                                        spacing: Theme.gap;
+                                        for cc in root.custom-chart-cards: DynamicChartCard {
+                                            chart: cc;
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -3802,7 +4204,14 @@ export component AppWindow inherits Window {
                         overflow: elide;
                     }
 
-                    // Tabla real de altura completa: encabezado fijo con filtros estilo Excel + scroll propio + pie visible
+                    if root.selected-plazas-count > 0: TableContextBar {
+                        count: root.selected-plazas-count;
+                        can-delete: root.is-admin;
+                        clear-selection => { root.clear-row-selection(0); }
+                        delete-selected => { root.bulk-delete-selected(0); }
+                    }
+
+                    // Tabla unificada de Plantilla con grupos plegables por estamento (expandidos por defecto)
                     Card {
                         vertical-stretch: 1;
                         clip: true;
@@ -3822,6 +4231,7 @@ export component AppWindow inherits Window {
                                     padding-left: 8px;
                                     padding-right: 8px;
                                     spacing: 0px;
+                                    Rectangle { width: 30px; }
                                     ColHeader {
                                         label: "Plaza";
                                         col-w: root.nomina-widths[0];
@@ -3911,7 +4321,7 @@ export component AppWindow inherits Window {
                                         filter-clicked => { root.open-filter-menu("mission", 8 + root.nomina-widths[0] + root.nomina-widths[1] + root.nomina-widths[2] + root.nomina-widths[3] + root.nomina-widths[4] + root.nomina-widths[5] + (root.col-show-cargo ? root.nomina-widths[6] : 0) + (root.col-show-basic ? root.nomina-widths[7] : 0) + (root.col-show-seniority ? root.nomina-widths[8] : 0) + (root.col-show-additionals ? root.nomina-widths[9] : 0) + (root.col-show-vinculo ? root.nomina-widths[10] : 0)); }
                                         resized(w) => { root.set-col-width(0, 11, w); }
                                     }
-                                    Rectangle { width: 40px; }
+                                    Rectangle { width: 96px; }
                                 }
                             }
 
@@ -3937,16 +4347,69 @@ export component AppWindow inherits Window {
                                         }
                                     }
 
-                                    for w in root.workers: Rectangle {
-                                        height: Theme.row-h;
-                                        background: row-ta-nom.has-hover ? Theme.surface-hover : (w.has_error ? Theme.danger-bg : transparent);
-                                        row-ta-nom := TouchArea { mouse-cursor: pointer; clicked => { root.open-worker-modal(w.plaza); } }
-                                        Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; opacity: 0.6; }
+                                    for w in root.plantilla-items: Rectangle {
+                                        height: w.is_group ? 34px : Theme.row-h;
+                                        background: w.is_group
+                                            ? Theme.surface-alt
+                                            : (w.selected
+                                                ? Theme.accent-soft
+                                                : (row-ta-nom.has-hover ? Theme.surface-hover : (w.has_error ? Theme.danger-bg : transparent)));
+                                        row-ta-nom := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                if w.is_group {
+                                                    root.toggle-estamento-group(w.estamento);
+                                                } else {
+                                                    root.open-worker-modal(w.plaza);
+                                                }
+                                            }
+                                        }
+                                        Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: w.is_group ? Theme.border-strong : Theme.border; opacity: w.is_group ? 0.9 : 0.6; }
 
-                                        HorizontalLayout {
+                                        if w.is_group: HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 12px;
+                                            spacing: 8px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Icon {
+                                                    name: w.collapsed ? "chevron-right" : "chevron-down";
+                                                    size: 14px;
+                                                    tint: Theme.accent;
+                                                }
+                                            }
+                                            Text {
+                                                text: w.group_title;
+                                                font-size: Theme.font-sm;
+                                                font-weight: 700;
+                                                color: Theme.text;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: w.group_counts;
+                                                font-size: Theme.font-xs;
+                                                color: Theme.text-muted;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                                overflow: elide;
+                                            }
+                                        }
+
+                                        if !w.is_group: HorizontalLayout {
                                             padding-left: 8px;
                                             padding-right: 8px;
                                             spacing: 0px;
+                                            VerticalLayout {
+                                                width: 30px;
+                                                alignment: center;
+                                                HorizontalLayout {
+                                                    alignment: center;
+                                                    TableCheckBox {
+                                                        checked: w.selected;
+                                                        toggled => { root.toggle-row-select(0, w.plaza); }
+                                                    }
+                                                }
+                                            }
                                             Rectangle {
                                                 width: root.nomina-widths[0] * 1px;
                                                 clip: true;
@@ -4011,13 +4474,21 @@ export component AppWindow inherits Window {
                                                 clip: true;
                                                 Text { x: 6px; width: parent.width - 12px; height: 100%; text: w.vacant ? "—" : w.total_label; font-size: Theme.font-body; font-weight: 600; color: w.vacant ? Theme.text-subtle : Theme.text; vertical-alignment: center; horizontal-alignment: root.nomina-align[11] == 1 ? center : (root.nomina-align[11] == 2 ? right : left); overflow: elide; }
                                             }
-                                            VerticalLayout {
-                                                width: 40px;
-                                                alignment: center;
-                                                IconBtn {
-                                                    icon-name: root.is-admin ? "edit" : "eye";
-                                                    label: root.is-admin ? "Editar" : "Ver ficha";
-                                                    clicked => { root.open-worker-modal(w.plaza); }
+                                            HorizontalLayout {
+                                                width: 96px;
+                                                spacing: 2px;
+                                                alignment: end;
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    IconBtn { icon-name: root.is-admin ? "edit" : "eye"; label: root.is-admin ? "Editar" : "Ver ficha"; clicked => { root.open-worker-modal(w.plaza); } }
+                                                }
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    IconBtn { icon-name: "copy"; label: "Copiar fila"; clicked => { root.copy-row-action(0, w.plaza); } }
+                                                }
+                                                if root.is-admin: VerticalLayout {
+                                                    alignment: center;
+                                                    IconBtn { icon-name: "trash"; label: "Eliminar plaza"; clicked => { root.request-delete-row(0, w.plaza); } }
                                                 }
                                             }
                                         }
@@ -4394,19 +4865,228 @@ export component AppWindow inherits Window {
                     padding: (Theme.compact || root.is-tiny) ? 10px : 14px;
                     spacing: 10px;
 
-                    HorizontalLayout {
-                        spacing: 6px;
-                        alignment: start;
-                        ActionBtn { small: true; label: "Usuarios y permisos"; icon-name: "users"; active: root.admin-tab == 0; clicked => { root.set-admin-tab(0); } }
-                        ActionBtn { small: true; label: "Escalas IV–XXV"; icon-name: "layers"; active: root.admin-tab == 1; clicked => { root.set-admin-tab(1); } }
-                        ActionBtn { small: true; label: "Importar / Exportar"; icon-name: "transfer"; active: root.admin-tab == 2; clicked => { root.set-admin-tab(2); } }
-                        ActionBtn { small: true; label: "Esquema fijo (23 col.)"; icon-name: "table"; active: root.admin-tab == 3; clicked => { root.set-admin-tab(3); } }
-                        Rectangle { horizontal-stretch: 1; }
-                        if root.admin-tab == 0: ActionBtn { small: true; primary: true; icon-name: "plus"; label: "Nuevo usuario"; clicked => { root.open-new-user(); } }
+                    // Pestañas grandes segmentadas organizadas en 2 grupos: «Datos» y «Aplicación»
+                    if !root.is-narrow: HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 2;
+                            spacing: 4px;
+                            Text { text: "DATOS"; font-size: 10px; font-weight: 700; color: Theme.text-subtle; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                AdminGroupTab { icon-name: "layers"; title: "Escalas IV–XXV"; description: "Tarifas salariales"; active: root.admin-tab == 0; clicked => { root.set-admin-tab(0); } }
+                                AdminGroupTab { icon-name: "table"; title: "Esquema fijo"; description: "Columnas y reglas"; active: root.admin-tab == 1; clicked => { root.set-admin-tab(1); } }
+                            }
+                        }
+                        Rectangle { width: 1px; background: Theme.border-strong; }
+                        VerticalLayout {
+                            horizontal-stretch: 3;
+                            spacing: 4px;
+                            Text { text: "APLICACIÓN"; font-size: 10px; font-weight: 700; color: Theme.text-subtle; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                AdminGroupTab { icon-name: "users"; title: "Usuarios"; description: "Roles y permisos"; active: root.admin-tab == 2; clicked => { root.set-admin-tab(2); } }
+                                AdminGroupTab { icon-name: "transfer"; title: "Importar / Exportar"; description: "Excel multi-hoja"; active: root.admin-tab == 3; clicked => { root.set-admin-tab(3); } }
+                                AdminGroupTab { icon-name: "line-chart"; title: "Editar dashboard"; description: "KPIs y gráficos"; active: root.admin-tab == 4; clicked => { root.set-admin-tab(4); } }
+                            }
+                        }
                     }
 
-                    // TAB 0: Usuarios y permisos + Registro de actividad reciente
+                    if root.is-narrow: VerticalLayout {
+                        spacing: 8px;
+                        Text { text: "DATOS"; font-size: 10px; font-weight: 700; color: Theme.text-subtle; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            AdminGroupTab { icon-name: "layers"; title: "Escalas IV–XXV"; description: ""; active: root.admin-tab == 0; clicked => { root.set-admin-tab(0); } }
+                            AdminGroupTab { icon-name: "table"; title: "Esquema fijo"; description: ""; active: root.admin-tab == 1; clicked => { root.set-admin-tab(1); } }
+                        }
+                        Text { text: "APLICACIÓN"; font-size: 10px; font-weight: 700; color: Theme.text-subtle; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            AdminGroupTab { icon-name: "users"; title: "Usuarios"; description: ""; active: root.admin-tab == 2; clicked => { root.set-admin-tab(2); } }
+                            AdminGroupTab { icon-name: "transfer"; title: "Imp./Exp."; description: ""; active: root.admin-tab == 3; clicked => { root.set-admin-tab(3); } }
+                            AdminGroupTab { icon-name: "line-chart"; title: "Dashboard"; description: ""; active: root.admin-tab == 4; clicked => { root.set-admin-tab(4); } }
+                        }
+                    }
+
+                    // TAB 0 (Datos): Escalas salariales IV–XXV
                     if root.admin-tab == 0: VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            LineEdit { min-width: 0px; max-width: 240px; horizontal-stretch: 1; height: 30px; text: root.scale-search; placeholder-text: "Filtrar grupo (ej. XX, XIV)..."; edited(val) => { root.scale-search-changed(val); } }
+                            Rectangle { horizontal-stretch: 1; }
+                            if !root.is-tiny: Text { text: "Editar recalcula solo el mes activo"; font-size: Theme.font-xs; color: Theme.text-subtle; vertical-alignment: center; }
+                            IconBtn { icon-name: "gear"; label: "Configurar tabla Escalas IV–XXV"; clicked => { root.open-table-settings(2); } }
+                        }
+
+                        if root.selected-scales-count > 0: TableContextBar {
+                            count: root.selected-scales-count;
+                            can-delete: false;
+                            clear-selection => { root.clear-row-selection(2); }
+                        }
+
+                        Card {
+                            vertical-stretch: 1;
+                            clip: true;
+                            VerticalLayout {
+                                spacing: 0px;
+                                vertical-stretch: 1;
+                                Rectangle {
+                                    height: 36px;
+                                    background: Theme.surface-alt;
+                                    clip: true;
+                                    HorizontalLayout {
+                                        x: scale-sv.content-x;
+                                        height: 100%;
+                                        padding-left: 8px; padding-right: 8px; spacing: 0px;
+                                        ColHeader { label: "Grupo"; col-w: root.scale-widths[0]; align: root.scale-align[0]; is-sorted: root.scale-sort-col == 0; sort-clicked => { root.sort-scales-by(0); } resized(w) => { root.set-col-width(2, 0, w); } }
+                                        ColHeader { label: "Salario básico"; col-w: root.scale-widths[1]; align: root.scale-align[1]; is-sorted: root.scale-sort-col == 1; sort-clicked => { root.sort-scales-by(1); } resized(w) => { root.set-col-width(2, 1, w); } }
+                                        ColHeader { label: "Antigüedad"; col-w: root.scale-widths[2]; align: root.scale-align[2]; is-sorted: root.scale-sort-col == 2; sort-clicked => { root.sort-scales-by(2); } resized(w) => { root.set-col-width(2, 2, w); } }
+                                        ColHeader { label: "Nocturnidad"; col-w: root.scale-widths[3]; align: root.scale-align[3]; is-sorted: root.scale-sort-col == 3; sort-clicked => { root.sort-scales-by(3); } resized(w) => { root.set-col-width(2, 3, w); } }
+                                        ColHeader { label: "Otros"; col-w: root.scale-widths[4]; align: root.scale-align[4]; is-sorted: root.scale-sort-col == 4; sort-clicked => { root.sort-scales-by(4); } resized(w) => { root.set-col-width(2, 4, w); } }
+                                        ColHeader { label: "Total escala"; col-w: root.scale-widths[5]; align: root.scale-align[5]; is-sorted: root.scale-sort-col == 5; sort-clicked => { root.sort-scales-by(5); } resized(w) => { root.set-col-width(2, 5, w); } }
+                                        Rectangle { width: 92px; }
+                                    }
+                                }
+                                Rectangle { height: 1px; background: Theme.border; }
+                                scale-sv := ScrollView {
+                                    vertical-stretch: 1;
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        spacing: 0px;
+                                        alignment: start;
+                                        for s in root.scale-rows: Rectangle {
+                                            height: 36px;
+                                            Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; opacity: 0.6; }
+                                            HorizontalLayout {
+                                                padding-left: 8px; padding-right: 8px; spacing: 0px;
+                                                Rectangle { width: root.scale-widths[0] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: s.group; font-size: Theme.font-sm; font-weight: 700; color: Theme.accent; vertical-alignment: center; horizontal-alignment: root.scale-align[0] == 1 ? center : (root.scale-align[0] == 2 ? right : left); } }
+                                                Rectangle { width: root.scale-widths[1] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: s.base_label; font-size: Theme.font-sm; color: Theme.text; vertical-alignment: center; horizontal-alignment: root.scale-align[1] == 1 ? center : (root.scale-align[1] == 2 ? right : left); } }
+                                                Rectangle { width: root.scale-widths[2] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: s.seniority_label; font-size: Theme.font-sm; color: Theme.text-muted; vertical-alignment: center; horizontal-alignment: root.scale-align[2] == 1 ? center : (root.scale-align[2] == 2 ? right : left); } }
+                                                Rectangle { width: root.scale-widths[3] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: s.night_label; font-size: Theme.font-sm; color: Theme.text-muted; vertical-alignment: center; horizontal-alignment: root.scale-align[3] == 1 ? center : (root.scale-align[3] == 2 ? right : left); } }
+                                                Rectangle { width: root.scale-widths[4] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: s.extra_label; font-size: Theme.font-sm; color: Theme.text-muted; vertical-alignment: center; horizontal-alignment: root.scale-align[4] == 1 ? center : (root.scale-align[4] == 2 ? right : left); } }
+                                                Rectangle { width: root.scale-widths[5] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: s.total_label; font-size: Theme.font-sm; font-weight: 700; color: Theme.text; vertical-alignment: center; horizontal-alignment: root.scale-align[5] == 1 ? center : (root.scale-align[5] == 2 ? right : left); } }
+                                                HorizontalLayout {
+                                                    width: 92px; spacing: 2px; alignment: end;
+                                                    VerticalLayout { alignment: center; IconBtn { icon-name: "edit"; label: "Editar escala"; clicked => { root.open-edit-scale(s.group); } } }
+                                                    VerticalLayout { alignment: center; IconBtn { icon-name: "copy"; label: "Copiar fila"; clicked => { root.copy-row-action(2, s.group); } } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // TAB 1 (Datos): Esquema fijo editable (mismo componente de tabla + CRUD)
+                    if root.admin-tab == 1: VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 1px;
+                                Text { text: "Esquema fijo editable (" + root.schema-col-rows.length + " columnas)"; font-size: Theme.font-sub; font-weight: 700; color: Theme.text; }
+                                Text { text: "Las columnas ocultas con «Suma total» activo siguen entrando en el total a cobrar."; font-size: Theme.font-xs; color: Theme.text-muted; overflow: elide; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                IconBtn { icon-name: "gear"; label: "Configurar tabla Esquema fijo"; clicked => { root.open-table-settings(7); } }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                ActionBtn { small: true; primary: true; icon-name: "plus"; label: "Nueva columna"; clicked => { root.open-new-schema-col(); } }
+                            }
+                        }
+
+                        if root.selected-schema-count > 0: TableContextBar {
+                            count: root.selected-schema-count;
+                            can-delete: false;
+                            clear-selection => { root.clear-row-selection(7); }
+                        }
+
+                        Card {
+                            vertical-stretch: 1;
+                            clip: true;
+                            VerticalLayout {
+                                spacing: 0px;
+                                vertical-stretch: 1;
+                                Rectangle {
+                                    height: 36px;
+                                    background: Theme.surface-alt;
+                                    clip: true;
+                                    HorizontalLayout {
+                                        x: schema-sv.content-x;
+                                        height: 100%;
+                                        padding-left: 8px; padding-right: 8px; spacing: 0px;
+                                        Rectangle { width: 30px; }
+                                        ColHeader { label: "Ord."; col-w: root.schema-widths[0]; align: root.schema-align[0]; is-sorted: root.schema-sort-col == 0; sort-clicked => { root.sort-schema-by(0); } resized(w) => { root.set-col-width(7, 0, w); } }
+                                        ColHeader { label: "Nombre visible"; col-w: root.schema-widths[1]; align: root.schema-align[1]; is-sorted: root.schema-sort-col == 1; sort-clicked => { root.sort-schema-by(1); } resized(w) => { root.set-col-width(7, 1, w); } }
+                                        ColHeader { label: "Tipo"; col-w: root.schema-widths[2]; align: root.schema-align[2]; is-sorted: root.schema-sort-col == 2; sort-clicked => { root.sort-schema-by(2); } resized(w) => { root.set-col-width(7, 2, w); } }
+                                        ColHeader { label: "Origen Excel"; col-w: root.schema-widths[3]; align: root.schema-align[3]; is-sorted: root.schema-sort-col == 3; sort-clicked => { root.sort-schema-by(3); } resized(w) => { root.set-col-width(7, 3, w); } }
+                                        ColHeader { label: "Visible"; col-w: root.schema-widths[4]; align: root.schema-align[4]; is-sorted: root.schema-sort-col == 4; sort-clicked => { root.sort-schema-by(4); } resized(w) => { root.set-col-width(7, 4, w); } }
+                                        ColHeader { label: "Suma total"; col-w: root.schema-widths[5]; align: root.schema-align[5]; is-sorted: root.schema-sort-col == 5; sort-clicked => { root.sort-schema-by(5); } resized(w) => { root.set-col-width(7, 5, w); } }
+                                        Rectangle { width: 152px; }
+                                    }
+                                }
+                                Rectangle { height: 1px; background: Theme.border; }
+                                schema-sv := ScrollView {
+                                    vertical-stretch: 1;
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        spacing: 0px;
+                                        alignment: start;
+                                        for col in root.schema-col-rows: Rectangle {
+                                            height: 44px;
+                                            background: col.selected ? Theme.accent-soft : transparent;
+                                            Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; opacity: 0.55; }
+                                            HorizontalLayout {
+                                                padding-left: 8px; padding-right: 8px; spacing: 0px;
+                                                VerticalLayout {
+                                                    width: 30px; alignment: center;
+                                                    HorizontalLayout { alignment: center; TableCheckBox { checked: col.selected; toggled => { root.toggle-row-select(7, col.key); } } }
+                                                }
+                                                Rectangle { width: root.schema-widths[0] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: "" + col.sort_order; font-size: Theme.font-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; horizontal-alignment: root.schema-align[0] == 1 ? center : (root.schema-align[0] == 2 ? right : left); } }
+                                                Rectangle {
+                                                    width: root.schema-widths[1] * 1px; clip: true;
+                                                    VerticalLayout {
+                                                        padding-left: 6px; padding-right: 6px; alignment: center; spacing: 1px;
+                                                        HorizontalLayout {
+                                                            spacing: 4px;
+                                                            Text { text: col.display_name; font-size: Theme.font-sm; font-weight: 600; color: Theme.text; overflow: elide; vertical-alignment: center; }
+                                                            if col.is_provisional: Badge { text: "Editable"; bg: Theme.warn-bg; fg: Theme.warn; bd: Theme.warn-border; }
+                                                        }
+                                                        Text { text: col.note != "" ? col.note : col.key; font-size: 10px; color: Theme.text-subtle; overflow: elide; }
+                                                    }
+                                                }
+                                                Rectangle { width: root.schema-widths[2] * 1px; clip: true; HorizontalLayout { padding-left: 4px; padding-right: 4px; alignment: root.schema-align[2] == 1 ? center : (root.schema-align[2] == 2 ? end : start); VerticalLayout { alignment: center; Badge { text: col.data_type_label; bg: Theme.info-bg; fg: Theme.info; bd: Theme.info-border; } } } }
+                                                Rectangle { width: root.schema-widths[3] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: col.excel_source != "" ? col.excel_source : "—"; font-size: Theme.font-xs; font-weight: 700; color: Theme.accent; vertical-alignment: center; horizontal-alignment: root.schema-align[3] == 1 ? center : (root.schema-align[3] == 2 ? right : left); } }
+                                                Rectangle { width: root.schema-widths[4] * 1px; clip: true; HorizontalLayout { alignment: center; VerticalLayout { alignment: center; ToggleSwitch { label: ""; checked: col.visible; toggled(v) => { root.toggle-schema-visible(col.key, v); } } } } }
+                                                Rectangle { width: root.schema-widths[5] * 1px; clip: true; HorizontalLayout { alignment: center; VerticalLayout { alignment: center; ToggleSwitch { label: ""; checked: col.sum_in_total; toggled(v) => { root.toggle-schema-sum(col.key, v); } } } } }
+                                                HorizontalLayout {
+                                                    width: 152px; spacing: 2px; alignment: end;
+                                                    VerticalLayout { alignment: center; IconBtn { icon-name: "arrow-up"; label: "Subir"; clicked => { root.move-schema-col(col.key, -1); } } }
+                                                    VerticalLayout { alignment: center; IconBtn { icon-name: "arrow-down"; label: "Bajar"; clicked => { root.move-schema-col(col.key, 1); } } }
+                                                    VerticalLayout { alignment: center; IconBtn { icon-name: "edit"; label: "Editar columna"; clicked => { root.open-edit-schema-col(col.key); } } }
+                                                    VerticalLayout { alignment: center; IconBtn { icon-name: "copy"; label: "Copiar"; clicked => { root.copy-row-action(7, col.key); } } }
+                                                    if !col.is_system: VerticalLayout { alignment: center; IconBtn { icon-name: "trash"; label: "Eliminar columna"; clicked => { root.request-delete-row(7, col.key); } } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // TAB 2 (Aplicación): Usuarios y permisos + Actividad reciente
+                    if root.admin-tab == 2: VerticalLayout {
                         vertical-stretch: 1;
                         spacing: 10px;
 
@@ -4414,6 +5094,14 @@ export component AppWindow inherits Window {
                             spacing: 8px;
                             Text { text: "Usuarios y permisos"; font-size: Theme.font-sub; font-weight: 700; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
                             IconBtn { icon-name: "gear"; label: "Configurar tabla Usuarios"; clicked => { root.open-table-settings(5); } }
+                            ActionBtn { small: true; primary: true; icon-name: "plus"; label: "Nuevo usuario"; clicked => { root.open-new-user(); } }
+                        }
+
+                        if root.selected-users-count > 0: TableContextBar {
+                            count: root.selected-users-count;
+                            can-delete: true;
+                            clear-selection => { root.clear-row-selection(5); }
+                            delete-selected => { root.bulk-delete-selected(5); }
                         }
 
                         Card {
@@ -4430,19 +5118,25 @@ export component AppWindow inherits Window {
                                         background: Theme.surface-alt;
                                         HorizontalLayout {
                                             padding-left: 8px; padding-right: 8px; spacing: 0px;
+                                            Rectangle { width: 30px; }
                                             ColHeader { label: "Usuario"; col-w: root.users-widths[0]; align: root.users-align[0]; is-sorted: root.users-sort-col == 0; sort-clicked => { root.sort-users-by(0); } resized(w) => { root.set-col-width(5, 0, w); } }
                                             ColHeader { label: "Rol"; col-w: root.users-widths[1]; align: root.users-align[1]; is-sorted: root.users-sort-col == 1; sort-clicked => { root.sort-users-by(1); } resized(w) => { root.set-col-width(5, 1, w); } }
                                             ColHeader { label: "Exportar"; col-w: root.users-widths[2]; align: root.users-align[2]; is-sorted: root.users-sort-col == 2; sort-clicked => { root.sort-users-by(2); } resized(w) => { root.set-col-width(5, 2, w); } }
                                             ColHeader { label: "Estado"; col-w: root.users-widths[3]; align: root.users-align[3]; is-sorted: root.users-sort-col == 3; sort-clicked => { root.sort-users-by(3); } resized(w) => { root.set-col-width(5, 3, w); } }
-                                            Rectangle { width: 44px; }
+                                            Rectangle { width: 98px; }
                                         }
                                     }
                                     Rectangle { height: 1px; background: Theme.border; }
                                     for u in root.user-rows: Rectangle {
                                         height: 44px;
+                                        background: u.selected ? Theme.accent-soft : transparent;
                                         Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; opacity: 0.55; }
                                         HorizontalLayout {
                                             padding-left: 8px; padding-right: 8px; spacing: 0px;
+                                            VerticalLayout {
+                                                width: 30px; alignment: center;
+                                                HorizontalLayout { alignment: center; TableCheckBox { checked: u.selected; toggled => { root.toggle-row-select(5, u.username); } } }
+                                            }
                                             Rectangle {
                                                 width: root.users-widths[0] * 1px;
                                                 clip: true;
@@ -4480,9 +5174,11 @@ export component AppWindow inherits Window {
                                                     VerticalLayout { alignment: center; ToggleSwitch { label: ""; checked: u.active; toggled(v) => { root.toggle-user-active(u.username, v); } } }
                                                 }
                                             }
-                                            VerticalLayout {
-                                                width: 44px; alignment: center;
-                                                IconBtn { icon-name: "edit"; label: "Editar usuario"; clicked => { root.open-edit-user(u.username); } }
+                                            HorizontalLayout {
+                                                width: 98px; spacing: 2px; alignment: end;
+                                                VerticalLayout { alignment: center; IconBtn { icon-name: "edit"; label: "Editar usuario"; clicked => { root.open-edit-user(u.username); } } }
+                                                VerticalLayout { alignment: center; IconBtn { icon-name: "copy"; label: "Copiar"; clicked => { root.copy-row-action(5, u.username); } } }
+                                                if u.username != "admin": VerticalLayout { alignment: center; IconBtn { icon-name: "trash"; label: "Eliminar usuario"; clicked => { root.request-delete-row(5, u.username); } } }
                                             }
                                         }
                                     }
@@ -4538,74 +5234,8 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    // TAB 1: Escalas salariales IV–XXV (tabla completa a altura total)
-                    if root.admin-tab == 1: VerticalLayout {
-                        vertical-stretch: 1;
-                        spacing: 8px;
-
-                        HorizontalLayout {
-                            spacing: 8px;
-                            LineEdit { min-width: 0px; max-width: 240px; horizontal-stretch: 1; height: 30px; text: root.scale-search; placeholder-text: "Filtrar grupo (ej. XX, XIV)..."; edited(val) => { root.scale-search-changed(val); } }
-                            Rectangle { horizontal-stretch: 1; }
-                            if !root.is-tiny: Text { text: "Editar recalcula solo el mes activo"; font-size: Theme.font-xs; color: Theme.text-subtle; vertical-alignment: center; }
-                            IconBtn { icon-name: "gear"; label: "Configurar tabla Escalas IV–XXV"; clicked => { root.open-table-settings(2); } }
-                        }
-
-                        Card {
-                            vertical-stretch: 1;
-                            clip: true;
-                            VerticalLayout {
-                                spacing: 0px;
-                                vertical-stretch: 1;
-                                Rectangle {
-                                    height: 36px;
-                                    background: Theme.surface-alt;
-                                    clip: true;
-                                    HorizontalLayout {
-                                        x: scale-sv.content-x;
-                                        height: 100%;
-                                        padding-left: 8px; padding-right: 8px; spacing: 0px;
-                                        ColHeader { label: "Grupo"; col-w: root.scale-widths[0]; align: root.scale-align[0]; is-sorted: root.scale-sort-col == 0; sort-clicked => { root.sort-scales-by(0); } resized(w) => { root.set-col-width(2, 0, w); } }
-                                        ColHeader { label: "Salario básico"; col-w: root.scale-widths[1]; align: root.scale-align[1]; is-sorted: root.scale-sort-col == 1; sort-clicked => { root.sort-scales-by(1); } resized(w) => { root.set-col-width(2, 1, w); } }
-                                        ColHeader { label: "Antigüedad"; col-w: root.scale-widths[2]; align: root.scale-align[2]; is-sorted: root.scale-sort-col == 2; sort-clicked => { root.sort-scales-by(2); } resized(w) => { root.set-col-width(2, 2, w); } }
-                                        ColHeader { label: "Nocturnidad"; col-w: root.scale-widths[3]; align: root.scale-align[3]; is-sorted: root.scale-sort-col == 3; sort-clicked => { root.sort-scales-by(3); } resized(w) => { root.set-col-width(2, 3, w); } }
-                                        ColHeader { label: "Otros"; col-w: root.scale-widths[4]; align: root.scale-align[4]; is-sorted: root.scale-sort-col == 4; sort-clicked => { root.sort-scales-by(4); } resized(w) => { root.set-col-width(2, 4, w); } }
-                                        ColHeader { label: "Total escala"; col-w: root.scale-widths[5]; align: root.scale-align[5]; is-sorted: root.scale-sort-col == 5; sort-clicked => { root.sort-scales-by(5); } resized(w) => { root.set-col-width(2, 5, w); } }
-                                        Rectangle { width: 82px; }
-                                    }
-                                }
-                                Rectangle { height: 1px; background: Theme.border; }
-                                scale-sv := ScrollView {
-                                    vertical-stretch: 1;
-                                    horizontal-stretch: 1;
-                                    VerticalLayout {
-                                        spacing: 0px;
-                                        alignment: start;
-                                        for s in root.scale-rows: Rectangle {
-                                            height: 36px;
-                                            Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; opacity: 0.6; }
-                                            HorizontalLayout {
-                                                padding-left: 8px; padding-right: 8px; spacing: 0px;
-                                                Rectangle { width: root.scale-widths[0] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: s.group; font-size: Theme.font-sm; font-weight: 700; color: Theme.accent; vertical-alignment: center; horizontal-alignment: root.scale-align[0] == 1 ? center : (root.scale-align[0] == 2 ? right : left); } }
-                                                Rectangle { width: root.scale-widths[1] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: s.base_label; font-size: Theme.font-sm; color: Theme.text; vertical-alignment: center; horizontal-alignment: root.scale-align[1] == 1 ? center : (root.scale-align[1] == 2 ? right : left); } }
-                                                Rectangle { width: root.scale-widths[2] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: s.seniority_label; font-size: Theme.font-sm; color: Theme.text-muted; vertical-alignment: center; horizontal-alignment: root.scale-align[2] == 1 ? center : (root.scale-align[2] == 2 ? right : left); } }
-                                                Rectangle { width: root.scale-widths[3] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: s.night_label; font-size: Theme.font-sm; color: Theme.text-muted; vertical-alignment: center; horizontal-alignment: root.scale-align[3] == 1 ? center : (root.scale-align[3] == 2 ? right : left); } }
-                                                Rectangle { width: root.scale-widths[4] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: s.extra_label; font-size: Theme.font-sm; color: Theme.text-muted; vertical-alignment: center; horizontal-alignment: root.scale-align[4] == 1 ? center : (root.scale-align[4] == 2 ? right : left); } }
-                                                Rectangle { width: root.scale-widths[5] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: s.total_label; font-size: Theme.font-sm; font-weight: 700; color: Theme.text; vertical-alignment: center; horizontal-alignment: root.scale-align[5] == 1 ? center : (root.scale-align[5] == 2 ? right : left); } }
-                                                VerticalLayout {
-                                                    width: 82px; alignment: center;
-                                                    ActionBtn { small: true; icon-name: "edit"; label: "Editar"; clicked => { root.open-edit-scale(s.group); } }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // TAB 2: Importar / Exportar profesional
-                    if root.admin-tab == 2: ie-sv := ScrollView {
+                    // TAB 3 (Aplicación): Importar / Exportar (dos tarjetas diferenciadas)
+                    if root.admin-tab == 3: ie-sv := ScrollView {
                         vertical-stretch: 1;
                         horizontal-stretch: 1;
                         VerticalLayout {
@@ -4695,7 +5325,6 @@ export component AppWindow inherits Window {
                                 }
                             }
 
-                            // Tira discreta y plegable de incidencias (se abre automáticamente solo si hay errores/avisos)
                             Card {
                                 clip: true;
                                 VerticalLayout {
@@ -4709,28 +5338,15 @@ export component AppWindow inherits Window {
                                             padding-left: 12px; padding-right: 12px; spacing: 8px;
                                             VerticalLayout { alignment: center; Icon { name: root.import-error-rows.length > 0 ? "warning" : "check"; size: 14px; tint: root.import-error-rows.length > 0 ? Theme.warn : Theme.ok; } }
                                             Text { text: "Incidencias de validación (" + root.import-error-rows.length + ")"; font-size: Theme.font-sm; font-weight: 700; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
-                                            Badge {
-                                                text: root.import-errors-expanded ? "Ocultar" : "Mostrar";
-                                                bg: Theme.surface-alt;
-                                                fg: Theme.text-muted;
-                                                bd: Theme.border;
-                                            }
+                                            Badge { text: root.import-errors-expanded ? "Ocultar" : "Mostrar"; bg: Theme.surface-alt; fg: Theme.text-muted; bd: Theme.border; }
                                         }
                                     }
                                     if root.import-errors-expanded: VerticalLayout {
-                                        padding: 10px;
-                                        spacing: 6px;
-                                        if root.import-error-rows.length == 0: Text {
-                                            text: "Sin errores ni avisos pendientes en el snapshot actual.";
-                                            font-size: Theme.font-xs;
-                                            color: Theme.ok;
-                                        }
+                                        padding: 10px; spacing: 6px;
+                                        if root.import-error-rows.length == 0: Text { text: "Sin errores ni avisos pendientes en el snapshot actual."; font-size: Theme.font-xs; color: Theme.ok; }
                                         for err in root.import-error-rows: Rectangle {
-                                            height: 38px;
-                                            border-radius: 6px;
-                                            background: err-ta-ie.has-hover ? Theme.surface-hover : Theme.surface-alt;
-                                            border-width: 1px;
-                                            border-color: err.is_error ? Theme.danger-border : Theme.warn-border;
+                                            height: 38px; border-radius: 6px; background: err-ta-ie.has-hover ? Theme.surface-hover : Theme.surface-alt;
+                                            border-width: 1px; border-color: err.is_error ? Theme.danger-border : Theme.warn-border;
                                             err-ta-ie := TouchArea { mouse-cursor: pointer; clicked => { root.jump-to-plaza(err.plaza); } }
                                             HorizontalLayout {
                                                 padding-left: 8px; padding-right: 8px; spacing: 8px;
@@ -4743,19 +5359,11 @@ export component AppWindow inherits Window {
                                 }
                             }
 
-                            // Tabla real de mapeo de columnas (23 columnas fijas + encabezado detectado)
                             HorizontalLayout {
                                 spacing: 8px;
                                 Text {
-                                    text: root.import-has-file
-                                        ? ("Mapeo de columnas · " + root.import-matched-count + "/23 detectadas")
-                                        : "Mapeo fijo de columnas (Excel → Base de datos)";
-                                    font-size: Theme.font-sub;
-                                    font-weight: 700;
-                                    color: Theme.text;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                    overflow: elide;
+                                    text: root.import-has-file ? ("Mapeo de columnas · " + root.import-matched-count + "/23 detectadas") : "Mapeo fijo de columnas (Excel → Base de datos)";
+                                    font-size: Theme.font-sub; font-weight: 700; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; overflow: elide;
                                 }
                                 IconBtn { icon-name: "gear"; label: "Configurar tabla Mapeo"; clicked => { root.open-table-settings(6); } }
                             }
@@ -4764,14 +5372,11 @@ export component AppWindow inherits Window {
                                 height: 38px + Math.max(1, root.import-mapping-rows.length) * 30px;
                                 clip: true;
                                 map-sv := ScrollView {
-                                    width: 100%;
-                                    height: 100%;
+                                    width: 100%; height: 100%;
                                     VerticalLayout {
-                                        spacing: 0px;
-                                        alignment: start;
+                                        spacing: 0px; alignment: start;
                                         Rectangle {
-                                            height: 36px;
-                                            background: Theme.surface-alt;
+                                            height: 36px; background: Theme.surface-alt;
                                             HorizontalLayout {
                                                 padding-left: 8px; padding-right: 8px; spacing: 0px;
                                                 ColHeader { label: "Encabezado Excel"; col-w: root.mapping-widths[0]; align: root.mapping-align[0]; is-sorted: root.mapping-sort-col == 0; sort-clicked => { root.sort-mapping-by(0); } resized(w) => { root.set-col-width(6, 0, w); } }
@@ -4791,23 +5396,7 @@ export component AppWindow inherits Window {
                                                 Rectangle { width: root.mapping-widths[1] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: mf.db_column; font-size: Theme.font-xs; color: Theme.accent; vertical-alignment: center; horizontal-alignment: root.mapping-align[1] == 1 ? center : (root.mapping-align[1] == 2 ? right : left); overflow: elide; } }
                                                 Rectangle { width: root.mapping-widths[2] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: mf.data_type; font-size: Theme.font-xs; color: Theme.text-muted; vertical-alignment: center; horizontal-alignment: root.mapping-align[2] == 1 ? center : (root.mapping-align[2] == 2 ? right : left); overflow: elide; } }
                                                 Rectangle { width: root.mapping-widths[3] * 1px; clip: true; Text { x: 6px; width: parent.width - 12px; height: 100%; text: root.import-has-file ? (mf.detected_header != "" ? mf.detected_header : "—") : mf.role; font-size: Theme.font-xs; color: mf.detected_header != "" ? Theme.ok : Theme.text-subtle; vertical-alignment: center; horizontal-alignment: root.mapping-align[3] == 1 ? center : (root.mapping-align[3] == 2 ? right : left); overflow: elide; } }
-                                                Rectangle {
-                                                    width: root.mapping-widths[4] * 1px;
-                                                    clip: true;
-                                                    HorizontalLayout {
-                                                        padding-left: 6px; padding-right: 6px;
-                                                        alignment: root.mapping-align[4] == 1 ? center : (root.mapping-align[4] == 2 ? end : start);
-                                                        VerticalLayout {
-                                                            alignment: center;
-                                                            Badge {
-                                                                text: root.import-has-file ? (mf.matched ? "Mapeada" : "Pendiente") : "Fija";
-                                                                bg: root.import-has-file ? (mf.matched ? Theme.ok-bg : Theme.warn-bg) : Theme.info-bg;
-                                                                fg: root.import-has-file ? (mf.matched ? Theme.ok : Theme.warn) : Theme.info;
-                                                                bd: root.import-has-file ? (mf.matched ? Theme.ok-border : Theme.warn-border) : Theme.info-border;
-                                                            }
-                                                        }
-                                                    }
-                                                }
+                                                Rectangle { width: root.mapping-widths[4] * 1px; clip: true; HorizontalLayout { padding-left: 6px; padding-right: 6px; alignment: root.mapping-align[4] == 1 ? center : (root.mapping-align[4] == 2 ? end : start); VerticalLayout { alignment: center; Badge { text: root.import-has-file ? (mf.matched ? "Mapeada" : "Pendiente") : "Fija"; bg: root.import-has-file ? (mf.matched ? Theme.ok-bg : Theme.warn-bg) : Theme.info-bg; fg: root.import-has-file ? (mf.matched ? Theme.ok : Theme.warn) : Theme.info; bd: root.import-has-file ? (mf.matched ? Theme.ok-border : Theme.warn-border) : Theme.info-border; } } } }
                                             }
                                         }
                                     }
@@ -4816,25 +5405,72 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    // TAB 3: Esquema fijo (23 columnas permanentes)
-                    if root.admin-tab == 3: ScrollView {
+                    // TAB 4 (Aplicación): Editar dashboard (KPIs y gráficos personalizados)
+                    if root.admin-tab == 4: VerticalLayout {
                         vertical-stretch: 1;
-                        horizontal-stretch: 1;
-                        Card {
-                            clip: true;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
                             VerticalLayout {
-                                padding: 14px;
-                                spacing: 6px;
-                                Text { text: "Estructura fija de la base de datos (23 columnas invariables)"; font-size: Theme.font-sub; font-weight: 700; color: Theme.text; }
-                                Text { text: "Importar un Excel únicamente mapea columnas hacia este esquema; nunca crea ni altera columnas."; font-size: Theme.font-xs; color: Theme.text-muted; wrap: word-wrap; }
-                                for f in root.import-mapping-rows: Rectangle {
-                                    height: 30px;
-                                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; opacity: 0.55; }
-                                    HorizontalLayout {
-                                        padding-left: 6px; padding-right: 6px; spacing: 8px;
-                                        Text { width: 180px; text: f.excel_header; font-size: Theme.font-xs; font-weight: 600; color: Theme.text; vertical-alignment: center; overflow: elide; }
-                                        Text { width: 180px; text: f.db_column; font-size: Theme.font-xs; color: Theme.accent; vertical-alignment: center; overflow: elide; }
-                                        Text { horizontal-stretch: 1; text: f.role; font-size: Theme.font-xs; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                                horizontal-stretch: 1;
+                                spacing: 1px;
+                                Text { text: "Configuración del Dashboard (" + root.dashboard-widget-defs.length + " bloques)"; font-size: Theme.font-sub; font-weight: 700; color: Theme.text; }
+                                Text { text: "Añade KPIs o gráficos (Barras, Pastel, Línea) conectados a cualquier columna del esquema, sin recompilar."; font-size: Theme.font-xs; color: Theme.text-muted; overflow: elide; }
+                            }
+                            VerticalLayout { alignment: center; ActionBtn { small: true; icon-name: "dashboard"; label: "Ver Dashboard"; clicked => { root.navigate(0); } } }
+                            VerticalLayout { alignment: center; ActionBtn { small: true; primary: true; icon-name: "plus"; label: "Nuevo KPI / Gráfico"; clicked => { root.open-new-widget(); } } }
+                        }
+
+                        Card {
+                            vertical-stretch: 1;
+                            clip: true;
+                            ScrollView {
+                                width: 100%;
+                                height: 100%;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    spacing: 8px;
+                                    alignment: start;
+                                    for wd in root.dashboard-widget-defs: Rectangle {
+                                        height: 54px;
+                                        border-radius: 8px;
+                                        background: Theme.surface-alt;
+                                        border-width: 1px;
+                                        border-color: wd.visible ? Theme.border-strong : Theme.border;
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 10px;
+                                            spacing: 10px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Icon {
+                                                    name: wd.kind == "pie" ? "pie" : (wd.kind == "line" ? "line-chart" : (wd.kind == "bar" ? "dashboard" : "dollar"));
+                                                    size: 17px;
+                                                    tint: wd.visible ? Theme.accent : Theme.text-subtle;
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                spacing: 2px;
+                                                HorizontalLayout {
+                                                    spacing: 6px;
+                                                    Text { text: wd.title; font-size: Theme.font-sm; font-weight: 700; color: wd.visible ? Theme.text : Theme.text-subtle; overflow: elide; vertical-alignment: center; }
+                                                    Badge { text: wd.kind_label; bg: Theme.accent-soft; fg: Theme.accent; bd: Theme.accent-border; }
+                                                }
+                                                Text { text: "Columna: " + wd.source_col + " · Agrupar: " + wd.group_by + " · Métrica: " + wd.metric_label; font-size: Theme.font-xs; color: Theme.text-muted; overflow: elide; }
+                                            }
+                                            VerticalLayout { alignment: center; ToggleSwitch { label: ""; checked: wd.visible; toggled(v) => { root.toggle-widget-visible(wd.id, v); } } }
+                                            HorizontalLayout {
+                                                spacing: 2px;
+                                                alignment: end;
+                                                VerticalLayout { alignment: center; IconBtn { icon-name: "arrow-up"; label: "Subir"; clicked => { root.move-widget(wd.id, -1); } } }
+                                                VerticalLayout { alignment: center; IconBtn { icon-name: "arrow-down"; label: "Bajar"; clicked => { root.move-widget(wd.id, 1); } } }
+                                                VerticalLayout { alignment: center; IconBtn { icon-name: "edit"; label: "Editar bloque"; clicked => { root.open-edit-widget(wd.id); } } }
+                                                VerticalLayout { alignment: center; IconBtn { icon-name: "trash"; label: "Eliminar bloque"; clicked => { root.delete-widget(wd.id); } } }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -5365,6 +6001,7 @@ export component AppWindow inherits Window {
                                                 else if root.table-settings-target == 3 { root.sort-activity-by(row.col_index); }
                                                 else if root.table-settings-target == 4 { root.sort-audit-by(row.col_index); }
                                                 else if root.table-settings-target == 5 { root.sort-users-by(row.col_index); }
+                                                else if root.table-settings-target == 7 { root.sort-schema-by(row.col_index); }
                                                 else { root.sort-mapping-by(row.col_index); }
                                             }
                                         }
@@ -5591,7 +6228,7 @@ export component AppWindow inherits Window {
             }
         }
 
-        // ==================== MODAL VISTA PREVIA OBLIGATORIA DE IMPORTACIÓN ====================
+        // ==================== MODAL VISTA PREVIA MULTI-HOJA DE IMPORTACIÓN ====================
         if root.import-preview-open: Rectangle {
             width: 100%;
             height: 100%;
@@ -5600,84 +6237,117 @@ export component AppWindow inherits Window {
             Card {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                width: Math.min(540px, parent.width - 32px);
-                height: imp-prev-box.preferred-height;
+                width: Math.min(640px, parent.width - 28px);
+                height: Math.min(parent.height - 40px, imp-prev-box.preferred-height);
                 background: Theme.dialog-bg;
                 clip: true;
                 TouchArea { scroll-event(ev) => { return accept; } }
                 imp-prev-box := VerticalLayout {
                     padding: 18px;
-                    spacing: 12px;
+                    spacing: 10px;
                     HorizontalLayout {
                         spacing: 8px;
                         VerticalLayout { alignment: center; Icon { name: "upload"; size: 17px; tint: Theme.accent; } }
-                        Text { text: "Vista previa de importación"; font-size: Theme.font-title; font-weight: 700; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                        Text { text: "Vista previa multi-hoja de importación"; font-size: Theme.font-title; font-weight: 700; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
                         IconBtn { icon-name: "close"; label: "Cerrar"; clicked => { root.import-preview-open = false; } }
                     }
                     Text {
-                        text: root.import-file-name + " · fila encabezados " + root.import-preview-header-row + " · " + root.import-preview-detected + " col. detectadas · " + root.import-matched-count + "/23 mapeadas";
+                        text: root.import-file-name + " · encabezados fila " + root.import-preview-header-row + " · " + root.import-sheets.length + " hoja(s) detectada(s)";
                         font-size: Theme.font-xs;
                         color: Theme.text-muted;
                         wrap: word-wrap;
                     }
+
+                    if root.import-needs-year: Rectangle {
+                        border-radius: 8px;
+                        background: Theme.warn-bg;
+                        border-width: 1px;
+                        border-color: Theme.warn-border;
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 10px;
+                            Text {
+                                text: "La hoja no indica año. Indica el año a asignar:";
+                                font-size: Theme.font-xs;
+                                font-weight: 700;
+                                color: Theme.warn;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                wrap: word-wrap;
+                            }
+                            LineEdit {
+                                width: 92px;
+                                height: 30px;
+                                text: root.import-year-input;
+                                placeholder-text: "2026";
+                                edited(v) => { root.set-import-year(v); }
+                            }
+                        }
+                    }
+
+                    if root.import-sheets.length > 0: VerticalLayout {
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: "Selecciona las hojas a importar (" + root.import-selected-count + " elegida(s)):"; font-size: Theme.font-xs; font-weight: 700; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                            ActionBtn { small: true; label: "Todas"; clicked => { root.set-all-import-sheets(true); } }
+                            ActionBtn { small: true; label: "Ninguna"; clicked => { root.set-all-import-sheets(false); } }
+                        }
+                        Card {
+                            height: Math.min(180px, Math.max(44px, root.import-sheets.length * 42px));
+                            clip: true;
+                            ScrollView {
+                                width: 100%;
+                                height: 100%;
+                                VerticalLayout {
+                                    spacing: 0px;
+                                    alignment: start;
+                                    for sh in root.import-sheets: Rectangle {
+                                        height: 42px;
+                                        background: sh.selected ? Theme.accent-soft : transparent;
+                                        Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; opacity: 0.6; }
+                                        HorizontalLayout {
+                                            padding-left: 10px; padding-right: 10px; spacing: 8px;
+                                            VerticalLayout { alignment: center; TableCheckBox { checked: sh.selected; toggled => { root.toggle-import-sheet(sh.index); } } }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1; alignment: center; spacing: 1px;
+                                                Text { text: sh.sheet_name + " → " + sh.target_label; font-size: Theme.font-xs; font-weight: 700; color: Theme.text; overflow: elide; }
+                                                Text { text: sh.plazas_count + " plazas (" + sh.covered_count + " cub., " + sh.vacant_count + " vac.) · " + sh.total_label + " CUP"; font-size: 10px; color: Theme.text-muted; overflow: elide; }
+                                            }
+                                            if sh.diff_count > 0: VerticalLayout {
+                                                alignment: center;
+                                                Badge { text: sh.diff_count + " dif. Z"; bg: Theme.warn-bg; fg: Theme.warn; bd: Theme.warn-border; }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     HorizontalLayout {
                         spacing: 8px;
                         Rectangle {
-                            horizontal-stretch: 1;
-                            border-radius: 8px;
-                            background: Theme.surface-alt;
-                            border-width: 1px;
-                            border-color: Theme.border;
-                            VerticalLayout {
-                                padding: 10px; spacing: 2px;
-                                Text { text: "Plazas"; font-size: Theme.font-xs; color: Theme.text-muted; }
-                                Text { text: "" + root.import-preview-plazas; font-size: 20px; font-weight: 700; color: Theme.text; }
-                            }
+                            horizontal-stretch: 1; border-radius: 8px; background: Theme.surface-alt; border-width: 1px; border-color: Theme.border;
+                            VerticalLayout { padding: 8px; spacing: 2px; Text { text: "Plazas"; font-size: Theme.font-xs; color: Theme.text-muted; } Text { text: "" + root.import-preview-plazas; font-size: 18px; font-weight: 700; color: Theme.text; } }
                         }
                         Rectangle {
-                            horizontal-stretch: 1;
-                            border-radius: 8px;
-                            background: Theme.ok-bg;
-                            border-width: 1px;
-                            border-color: Theme.ok-border;
-                            VerticalLayout {
-                                padding: 10px; spacing: 2px;
-                                Text { text: "Cubiertas"; font-size: Theme.font-xs; color: Theme.ok; }
-                                Text { text: "" + root.import-preview-covered; font-size: 20px; font-weight: 700; color: Theme.ok; }
-                            }
+                            horizontal-stretch: 1; border-radius: 8px; background: Theme.ok-bg; border-width: 1px; border-color: Theme.ok-border;
+                            VerticalLayout { padding: 8px; spacing: 2px; Text { text: "Cubiertas"; font-size: Theme.font-xs; color: Theme.ok; } Text { text: "" + root.import-preview-covered; font-size: 18px; font-weight: 700; color: Theme.ok; } }
                         }
                         Rectangle {
-                            horizontal-stretch: 1;
-                            border-radius: 8px;
-                            background: Theme.warn-bg;
-                            border-width: 1px;
-                            border-color: Theme.warn-border;
-                            VerticalLayout {
-                                padding: 10px; spacing: 2px;
-                                Text { text: "Vacantes"; font-size: Theme.font-xs; color: Theme.warn; }
-                                Text { text: "" + root.import-preview-vacant; font-size: 20px; font-weight: 700; color: Theme.warn; }
-                            }
+                            horizontal-stretch: 1; border-radius: 8px; background: Theme.warn-bg; border-width: 1px; border-color: Theme.warn-border;
+                            VerticalLayout { padding: 8px; spacing: 2px; Text { text: "Vacantes"; font-size: Theme.font-xs; color: Theme.warn; } Text { text: "" + root.import-preview-vacant; font-size: 18px; font-weight: 700; color: Theme.warn; } }
                         }
                     }
-                    Rectangle {
-                        border-radius: 8px;
-                        background: Theme.accent-soft;
-                        border-width: 1px;
-                        border-color: Theme.accent-border;
-                        HorizontalLayout {
-                            padding: 12px; spacing: 8px;
-                            Text { text: "Nómina total que se cargará:"; font-size: Theme.font-sm; font-weight: 600; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
-                            Text { text: root.import-preview-payroll + " CUP"; font-size: 16px; font-weight: 700; color: Theme.accent; vertical-alignment: center; }
-                        }
-                    }
-                    if root.import-preview-errors > 0 || root.import-preview-warnings > 0: Text {
-                        text: "Detectadas " + root.import-preview-errors + " error(es) y " + root.import-preview-warnings + " aviso(s) preliminares. Podrás revisarlos y corregirlos en Auditoría.";
+                    if root.import-total-diff-z > 0: Text {
+                        text: "Auditoría col. Z: " + root.import-total-diff-z + " diferencia(s) frente al total calculado; se revisarán en Auditoría.";
                         font-size: Theme.font-xs;
                         color: Theme.warn;
                         wrap: word-wrap;
                     }
                     Text {
-                        text: "El esquema de base de datos es fijo y permanente (23 columnas); importar solo reemplaza los registros del mes activo.";
+                        text: "El esquema fijo se respeta al importar; cada hoja seleccionada se guarda en su mes dentro de la base SQLite local.";
                         font-size: Theme.font-xs;
                         color: Theme.text-subtle;
                         wrap: word-wrap;
@@ -5689,11 +6359,164 @@ export component AppWindow inherits Window {
                         ActionBtn {
                             small: true;
                             primary: true;
-                            enabled: root.import-can-apply;
+                            enabled: root.import-can-apply || root.import-selected-count > 0;
                             icon-name: "check";
                             label: "Aplicar importación";
                             clicked => { root.apply-import-clicked(); }
                         }
+                    }
+                }
+            }
+        }
+
+        // ==================== MODAL EDITAR / NUEVA COLUMNA DE ESQUEMA ====================
+        if root.schema-modal-open: Rectangle {
+            width: 100%; height: 100%; background: Theme.scrim;
+            TouchArea { clicked => { root.cancel-schema-modal(); } scroll-event(ev) => { return accept; } }
+            Card {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: Math.min(460px, parent.width - 28px);
+                height: sc-box.preferred-height;
+                background: Theme.dialog-bg;
+                clip: true;
+                TouchArea { scroll-event(ev) => { return accept; } }
+                sc-box := VerticalLayout {
+                    padding: 16px; spacing: 9px;
+                    HorizontalLayout {
+                        Text { text: root.sc-is-new ? "Nueva columna del esquema" : "Editar columna del esquema"; font-size: Theme.font-title; font-weight: 700; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                        IconBtn { icon-name: "close"; label: "Cerrar"; clicked => { root.cancel-schema-modal(); } }
+                    }
+                    if root.sc-is-new: Text { text: "Clave interna (opcional)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                    if root.sc-is-new: LineEdit { height: 32px; text <=> root.sc-key; placeholder-text: "ej. guardia_nocturna_cents"; }
+                    Text { text: "Nombre visible"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                    LineEdit { height: 32px; text <=> root.sc-name; placeholder-text: "ej. Antigüedad 1"; }
+                    Text { text: "Tipo de dato"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        ActionBtn { small: true; label: "Dinero"; active: root.sc-type-code == "money"; clicked => { root.sc-type-code = "money"; } }
+                        ActionBtn { small: true; label: "Texto"; active: root.sc-type-code == "text"; clicked => { root.sc-type-code = "text"; } }
+                        ActionBtn { small: true; label: "Entero"; active: root.sc-type-code == "int"; clicked => { root.sc-type-code = "int"; } }
+                        ActionBtn { small: true; label: "CI 11"; active: root.sc-type-code == "ci"; clicked => { root.sc-type-code = "ci"; } }
+                    }
+                    Text { text: "Columna origen Excel (ej. I, M+N, R)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                    LineEdit { height: 32px; text <=> root.sc-excel-source; }
+                    Text { text: "Nota o descripción"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                    LineEdit { height: 32px; text <=> root.sc-note; }
+                    HorizontalLayout {
+                        spacing: 14px;
+                        ToggleSwitch { label: "Visible en tabla"; checked: root.sc-visible; toggled(v) => { root.sc-visible = v; } }
+                        ToggleSwitch { label: "Suma al total"; checked: root.sc-sum-in-total; toggled(v) => { root.sc-sum-in-total = v; } }
+                    }
+                    if root.sc-error != "": Text { text: root.sc-error; font-size: Theme.font-xs; color: Theme.danger; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 8px; alignment: end;
+                        ActionBtn { small: true; label: "Cancelar"; clicked => { root.cancel-schema-modal(); } }
+                        ActionBtn { small: true; primary: true; icon-name: "check"; label: "Guardar columna"; clicked => { root.save-schema-modal(); } }
+                    }
+                }
+            }
+        }
+
+        // ==================== MODAL EDITAR / NUEVO BLOQUE DE DASHBOARD ====================
+        if root.widget-modal-open: Rectangle {
+            width: 100%; height: 100%; background: Theme.scrim;
+            TouchArea { clicked => { root.cancel-widget-modal(); } scroll-event(ev) => { return accept; } }
+            Card {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: Math.min(470px, parent.width - 28px);
+                height: wm-box.preferred-height;
+                background: Theme.dialog-bg;
+                clip: true;
+                TouchArea { scroll-event(ev) => { return accept; } }
+                wm-box := VerticalLayout {
+                    padding: 16px; spacing: 9px;
+                    HorizontalLayout {
+                        Text { text: "Bloque del Dashboard"; font-size: Theme.font-title; font-weight: 700; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                        IconBtn { icon-name: "close"; label: "Cerrar"; clicked => { root.cancel-widget-modal(); } }
+                    }
+                    Text { text: "Título"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                    LineEdit { height: 32px; text <=> root.wm-title-text; placeholder-text: "ej. Nómina por vínculo"; }
+                    Text { text: "Tipo de visualización"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        ActionBtn { small: true; label: "KPI"; active: root.wm-kind == "kpi"; clicked => { root.wm-kind = "kpi"; } }
+                        ActionBtn { small: true; label: "Barras"; active: root.wm-kind == "bar"; clicked => { root.wm-kind = "bar"; } }
+                        ActionBtn { small: true; label: "Pastel"; active: root.wm-kind == "pie"; clicked => { root.wm-kind = "pie"; } }
+                        ActionBtn { small: true; label: "Línea"; active: root.wm-kind == "line"; clicked => { root.wm-kind = "line"; } }
+                    }
+                    Text { text: "Columna del esquema (clave)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                    LineEdit { height: 32px; text <=> root.wm-source-col; placeholder-text: "total_a_cobrar_cents"; }
+                    if root.widget-source-options.length > 0: ScrollView {
+                        height: 36px;
+                        HorizontalLayout {
+                            spacing: 4px;
+                            alignment: start;
+                            for opt in root.widget-source-options: ActionBtn {
+                                small: true;
+                                label: opt;
+                                active: root.wm-source-col == opt;
+                                clicked => { root.wm-source-col = opt; }
+                            }
+                        }
+                    }
+                    Text { text: "Agrupar por"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        ActionBtn { small: true; label: "Estamento"; active: root.wm-group-by == "estamento"; clicked => { root.wm-group-by = "estamento"; } }
+                        ActionBtn { small: true; label: "Grupo"; active: root.wm-group-by == "grupo"; clicked => { root.wm-group-by = "grupo"; } }
+                        ActionBtn { small: true; label: "Vínculo"; active: root.wm-group-by == "vinculo"; clicked => { root.wm-group-by = "vinculo"; } }
+                        ActionBtn { small: true; label: "Cat."; active: root.wm-group-by == "categoria"; clicked => { root.wm-group-by = "categoria"; } }
+                    }
+                    Text { text: "Métrica"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        ActionBtn { small: true; label: "Conteo"; active: root.wm-metric == "count"; clicked => { root.wm-metric = "count"; } }
+                        ActionBtn { small: true; label: "Suma"; active: root.wm-metric == "sum"; clicked => { root.wm-metric = "sum"; } }
+                        ActionBtn { small: true; label: "Promedio"; active: root.wm-metric == "avg"; clicked => { root.wm-metric = "avg"; } }
+                    }
+                    if root.wm-error != "": Text { text: root.wm-error; font-size: Theme.font-xs; color: Theme.danger; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 8px; alignment: end;
+                        ActionBtn { small: true; label: "Cancelar"; clicked => { root.cancel-widget-modal(); } }
+                        ActionBtn { small: true; primary: true; icon-name: "check"; label: "Guardar en Dashboard"; clicked => { root.save-widget-modal(); } }
+                    }
+                }
+            }
+        }
+
+        // ==================== MODAL DE CONFIRMACIÓN AL ELIMINAR ====================
+        if root.delete-confirm-open: Rectangle {
+            width: 100%; height: 100%; background: Theme.scrim;
+            TouchArea { clicked => { root.cancel-delete-modal(); } scroll-event(ev) => { return accept; } }
+            Card {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: Math.min(440px, parent.width - 28px);
+                height: dc-box.preferred-height;
+                background: Theme.dialog-bg;
+                clip: true;
+                TouchArea { scroll-event(ev) => { return accept; } }
+                dc-box := VerticalLayout {
+                    padding: 16px; spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout { alignment: center; Icon { name: "warning"; size: 18px; tint: Theme.danger; } }
+                        Text { text: root.dc-title; font-size: Theme.font-title; font-weight: 700; color: Theme.danger; horizontal-stretch: 1; vertical-alignment: center; }
+                        IconBtn { icon-name: "close"; label: "Cerrar"; clicked => { root.cancel-delete-modal(); } }
+                    }
+                    Text { text: root.dc-message; font-size: Theme.font-sm; color: Theme.text; wrap: word-wrap; }
+                    if root.dc-require-text != "": LineEdit {
+                        height: 32px;
+                        text <=> root.dc-typed-text;
+                        placeholder-text: root.dc-require-text;
+                    }
+                    if root.dc-error != "": Text { text: root.dc-error; font-size: Theme.font-xs; color: Theme.danger; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 8px; alignment: end;
+                        ActionBtn { small: true; label: "Cancelar"; clicked => { root.cancel-delete-modal(); } }
+                        ActionBtn { small: true; danger: true; icon-name: "trash"; label: "Eliminar"; clicked => { root.confirm-delete-modal(root.dc-typed-text); } }
                     }
                 }
             }
