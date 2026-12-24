@@ -99,10 +99,12 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
             .into_iter()
             .map(|w| {
                 let selected = state.selected_plazas.contains(&w.plaza);
-                let has_error = state
-                    .audit
-                    .iter()
-                    .any(|a| a.plaza == w.plaza && a.severity == crate::core::audit::Severity::Error && !a.resolved && !a.ignored);
+                let has_error = state.audit.iter().any(|a| {
+                    a.plaza == w.plaza
+                        && a.severity == crate::core::audit::Severity::Error
+                        && !a.resolved
+                        && !a.ignored
+                });
                 let total_c = w.total_cents_with_schema(&state.schema_cols);
                 let add_c = total_c - w.basic_cents - w.seniority_cents;
                 crate::PlantillaListRow {
@@ -425,11 +427,7 @@ pub fn build_activity_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<c
             let selected = state.selected_activity.contains(&(idx as i32));
             make_row(
                 idx as i32,
-                vec![
-                    a.timestamp.clone(),
-                    a.actor.clone(),
-                    a.action.clone(),
-                ],
+                vec![a.timestamp.clone(), a.actor.clone(), a.action.clone()],
                 selected,
             )
         })
