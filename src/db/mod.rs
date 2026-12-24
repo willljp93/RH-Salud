@@ -14,9 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{backup::Backup, Connection};
 
-use crate::core::{
-    app_data_dir, default_dashboard_widgets, default_schema_columns, demo_scales,
-};
+use crate::core::{app_data_dir, default_dashboard_widgets, default_schema_columns, demo_scales};
 
 pub fn database_path() -> PathBuf {
     app_data_dir().join("rh_salud.db")
@@ -69,7 +67,13 @@ impl Database {
             .unwrap_or(0);
         let safe_tag: String = tag
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
         let backup_name = format!("rh_salud_backup_{safe_tag}_{ts}.db");
         let backup_path = dir.join(backup_name);
@@ -107,8 +111,8 @@ impl Database {
 
         // Mantener los 5 respaldos más recientes con el mismo prefijo.
         let prefix = format!("rh_salud_backup_{safe_tag}_");
-        let entries = fs::read_dir(dir)
-            .map_err(|e| format!("Error revisando respaldos previos: {e}"))?;
+        let entries =
+            fs::read_dir(dir).map_err(|e| format!("Error revisando respaldos previos: {e}"))?;
         let mut matching: Vec<PathBuf> = entries
             .filter_map(Result::ok)
             .map(|e| e.path())
@@ -121,8 +125,9 @@ impl Database {
         matching.sort();
         while matching.len() > 5 {
             if let Some(old) = matching.first().cloned() {
-                fs::remove_file(&old)
-                    .map_err(|e| format!("No se pudo rotar respaldo antiguo {}: {e}", old.display()))?;
+                fs::remove_file(&old).map_err(|e| {
+                    format!("No se pudo rotar respaldo antiguo {}: {e}", old.display())
+                })?;
                 matching.remove(0);
             }
         }

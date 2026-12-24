@@ -1,6 +1,8 @@
 use rusqlite::params;
 
-use crate::core::{CatalogEntry, CatalogKind, DashboardWidget, ScaleRow, SchemaColumnDef, SchemaDataType};
+use crate::core::{
+    CatalogEntry, CatalogKind, DashboardWidget, ScaleRow, SchemaColumnDef, SchemaDataType,
+};
 use crate::db::Database;
 
 impl Database {

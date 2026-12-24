@@ -87,11 +87,9 @@ impl Database {
 
         let active_exists: i64 = self
             .conn
-            .query_row(
-                "SELECT COUNT(*) FROM months WHERE is_active = 1",
-                [],
-                |r| r.get(0),
-            )
+            .query_row("SELECT COUNT(*) FROM months WHERE is_active = 1", [], |r| {
+                r.get(0)
+            })
             .map_err(|e| format!("Error verificando meses activos: {e}"))?;
         let make_active = activate_if_none && active_exists == 0;
         let now = format_current_timestamp();
@@ -133,7 +131,9 @@ impl Database {
             )
             .map_err(|e| format!("Error comprobando mes {clean_period}: {e}"))?;
         if exists > 0 {
-            return Err(format!("El mes {clean_period} ya existe en la base de datos."));
+            return Err(format!(
+                "El mes {clean_period} ya existe en la base de datos."
+            ));
         }
         let id = self.ensure_month_row(clean_period, label, false, 10, !activate)?;
         if activate {

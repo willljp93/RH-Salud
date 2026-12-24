@@ -53,10 +53,7 @@ fn parse_cents_accepts_integers_and_decimals_and_locale() {
         source_label: "Test EN".to_string(),
     };
     assert_eq!(parse_cents_with_locale("4.500", &dot_locale), Some(450));
-    assert_eq!(
-        parse_cents_with_locale("4,500", &dot_locale),
-        Some(450_000)
-    );
+    assert_eq!(parse_cents_with_locale("4,500", &dot_locale), Some(450_000));
 
     // Importe inválido no vacío debe rechazarse para ir a auditoría, nunca a cero.
     assert!(parse_money_cell_strict("4X50", &comma_locale).is_err());
@@ -344,7 +341,9 @@ fn fixed_schema_and_all_column_sorting() {
 #[test]
 fn csv_export_with_custom_schema_and_header_mapping() {
     let mut workers = demo_workers();
-    workers[0].extra_cents.insert("bono_extra".to_string(), 15_000);
+    workers[0]
+        .extra_cents
+        .insert("bono_extra".to_string(), 15_000);
     let mut schema = default_schema_columns();
     schema.push(make_col(
         "bono_extra",
@@ -431,8 +430,7 @@ fn import_fixes_firmat_empty_group_quoted_csv_and_invalid_money() {
         short_date_pattern: "dd/MM/yyyy".to_string(),
         source_label: "Test ES".to_string(),
     };
-    let summary =
-        inspect_import_file_with_options(&tmp, &comma_locale, None).expect("inspect csv");
+    let summary = inspect_import_file_with_options(&tmp, &comma_locale, None).expect("inspect csv");
     let _ = fs::remove_file(&tmp);
 
     let workers = &summary.parsed_workers;
@@ -446,11 +444,7 @@ fn import_fixes_firmat_empty_group_quoted_csv_and_invalid_money() {
         .iter()
         .any(|e| e.plaza == workers[1].plaza && e.raw_value == "INVALIDO"));
 
-    let audit = rebuild_audit_items_with_errors(
-        workers,
-        &[],
-        &summary.sheets[0].money_errors,
-    );
+    let audit = rebuild_audit_items_with_errors(workers, &[], &summary.sheets[0].money_errors);
     assert!(audit.iter().any(|a| a.rule == "importe-invalido"));
     assert!(audit.iter().any(|a| a.rule == "grupo-invalido"));
 }
@@ -486,14 +480,7 @@ fn real_layout_skips_counted_separators_and_resets_vinculo_and_keeps_firmat() {
             "5200",
         ]),
         make_row(&["1 Pluriempleo"]),
-        make_row(&[
-            "Persona Demo C",
-            "T",
-            "XX",
-            "82030334567",
-            "Médico",
-            "4900",
-        ]),
+        make_row(&["Persona Demo C", "T", "XX", "82030334567", "Médico", "4900"]),
         make_row(&["1) Estomatólogos"]),
         make_row(&[
             "Persona Demo D",

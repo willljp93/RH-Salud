@@ -123,7 +123,9 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
             let hash = match hash_secret(&p_val) {
                 Ok(h) => h,
                 Err(e) => {
-                    ui.set_first_boot_error(SharedString::from(format!("Error cifrando clave: {e}")));
+                    ui.set_first_boot_error(SharedString::from(format!(
+                        "Error cifrando clave: {e}"
+                    )));
                     return;
                 }
             };
@@ -139,7 +141,11 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
 
             let new_user = UserAccount {
                 username: u_val.clone(),
-                display_name: if d_val.is_empty() { "Administrador".to_string() } else { d_val },
+                display_name: if d_val.is_empty() {
+                    "Administrador".to_string()
+                } else {
+                    d_val
+                },
                 password_hash: hash,
                 role: Role::Admin,
                 can_export: true,
@@ -150,7 +156,9 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
 
             if let Some(ref db) = s.db {
                 if let Err(e) = db.save_user(&new_user) {
-                    ui.set_first_boot_error(SharedString::from(format!("Error guardando en BD: {e}")));
+                    ui.set_first_boot_error(SharedString::from(format!(
+                        "Error guardando en BD: {e}"
+                    )));
                     return;
                 }
                 let _ = db.log_activity(&u_val, "Creación de administrador inicial");
@@ -263,7 +271,10 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
                     ui.set_reset_error(SharedString::from(format!("Error guardando: {e}")));
                     return;
                 }
-                let _ = db.log_activity(&u_val, "Restablecimiento de contraseña con código de recuperación");
+                let _ = db.log_activity(
+                    &u_val,
+                    "Restablecimiento de contraseña con código de recuperación",
+                );
             }
 
             s.reset_password_modal_open = false;
@@ -322,7 +333,10 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
                     ui.set_chg_error(SharedString::from(format!("Error guardando: {e}")));
                     return;
                 }
-                let _ = db.log_activity(&s.users[u_idx].username, "Actualización de contraseña inicial");
+                let _ = db.log_activity(
+                    &s.users[u_idx].username,
+                    "Actualización de contraseña inicial",
+                );
             }
 
             s.change_default_pass_modal_open = false;
@@ -462,7 +476,13 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
 
             if let Some(ref db) = s.db {
                 let res = if s.month_modal_clone {
-                    db.clone_month(&s.month_modal_src, &p_target, &l_target, keep_salaries, activate)
+                    db.clone_month(
+                        &s.month_modal_src,
+                        &p_target,
+                        &l_target,
+                        keep_salaries,
+                        activate,
+                    )
                 } else {
                     db.create_empty_month(&p_target, &l_target, activate)
                 };
@@ -524,7 +544,10 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
                         s.last_verified_backup_path = b.path.to_string_lossy().to_string();
                         s.last_verified_backup_time = format_current_timestamp();
                         if let Some(u) = s.current_user_account() {
-                            let _ = db.log_activity(&u.username, "Creación de respaldo íntegro verificado");
+                            let _ = db.log_activity(
+                                &u.username,
+                                "Creación de respaldo íntegro verificado",
+                            );
                         }
                     }
                     Err(e) => eprintln!("Error generando respaldo: {e}"),
@@ -601,7 +624,9 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
             };
 
             if typed_str != target_phrase {
-                ui.set_danger_error(SharedString::from("La frase escrita no coincide exactamente."));
+                ui.set_danger_error(SharedString::from(
+                    "La frase escrita no coincide exactamente.",
+                ));
                 return;
             }
 
@@ -624,7 +649,9 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
                         s.active_period = first.period.clone();
                         s.active_month_label = first.label;
                         s.active_month_closed = first.closed;
-                        s.workers = db.load_workers_for_period(&first.period).unwrap_or_default();
+                        s.workers = db
+                            .load_workers_for_period(&first.period)
+                            .unwrap_or_default();
                         s.audit = db.load_audit_for_period(&first.period).unwrap_or_default();
                     } else {
                         s.workers.clear();
@@ -980,7 +1007,8 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
         let handle = app.as_weak();
         app.on_recalc_audit(move || {
             let mut s = st.borrow_mut();
-            s.audit = rebuild_audit_items_with_errors(&s.workers, &s.scales, &s.schema_cols, &s.locale);
+            s.audit =
+                rebuild_audit_items_with_errors(&s.workers, &s.scales, &s.schema_cols, &s.locale);
             if let Some(ref db) = s.db {
                 let _ = db.save_audit_for_period(&s.active_period, &s.audit);
             }

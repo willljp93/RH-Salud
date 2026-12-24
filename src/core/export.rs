@@ -7,7 +7,9 @@ use crate::core::audit::{
 };
 use crate::core::locale::format_cents;
 use crate::core::model::WorkerRecord;
-use crate::core::schema::{default_schema_columns, SchemaColumnDef, SchemaDataType, FIXED_EXCEL_COLUMNS};
+use crate::core::schema::{
+    default_schema_columns, SchemaColumnDef, SchemaDataType, FIXED_EXCEL_COLUMNS,
+};
 use crate::core::ESTAMENTOS;
 
 fn is_csv_path(path: &Path) -> bool {
@@ -44,7 +46,10 @@ fn export_columns<'a>(schema: &'a [SchemaColumnDef]) -> Vec<&'a SchemaColumnDef>
     cols
 }
 
-pub fn build_export_tsv_with_schema(workers: &[WorkerRecord], schema: &[SchemaColumnDef]) -> String {
+pub fn build_export_tsv_with_schema(
+    workers: &[WorkerRecord],
+    schema: &[SchemaColumnDef],
+) -> String {
     let dyn_cols = export_columns(schema);
     if dyn_cols.is_empty() {
         return build_clean_template_tsv();
@@ -76,7 +81,10 @@ pub fn build_export_tsv_with_schema(workers: &[WorkerRecord], schema: &[SchemaCo
     out
 }
 
-pub fn build_export_csv_with_schema(workers: &[WorkerRecord], schema: &[SchemaColumnDef]) -> String {
+pub fn build_export_csv_with_schema(
+    workers: &[WorkerRecord],
+    schema: &[SchemaColumnDef],
+) -> String {
     let dyn_cols = export_columns(schema);
     let mut wtr = csv::WriterBuilder::new().from_writer(Vec::new());
     let mut headers = vec![
@@ -559,7 +567,10 @@ pub fn export_months_with_schema_to_path(
     write_export_file(path, &content)
 }
 
-pub fn export_months_to_path(path: &Path, months: &[(&str, &[WorkerRecord])]) -> Result<(), String> {
+pub fn export_months_to_path(
+    path: &Path,
+    months: &[(&str, &[WorkerRecord])],
+) -> Result<(), String> {
     export_months_with_schema_to_path(path, months, &default_schema_columns())
 }
 

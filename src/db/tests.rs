@@ -4,9 +4,7 @@ use std::fs;
 use rusqlite::{params, Connection};
 
 use crate::core::test_fixtures::{demo_audit_items, demo_workers, TEST_ACTIVE_PERIOD};
-use crate::core::{
-    authenticate, is_argon2_hash, CatalogEntry, CatalogKind, SheetPreviewInfo,
-};
+use crate::core::{authenticate, is_argon2_hash, CatalogEntry, CatalogKind, SheetPreviewInfo};
 use crate::db::Database;
 
 #[test]
@@ -48,7 +46,9 @@ fn structure_only_seed_leaves_business_data_empty_and_persists_catalogs() {
     db.delete_catalog_entry(CatalogKind::Cargo, new_id)
         .expect("delete");
 
-    let bkp = db.backup_database_verified("test_v3").expect("verified backup");
+    let bkp = db
+        .backup_database_verified("test_v3")
+        .expect("verified backup");
     assert!(bkp.quick_check_ok);
     assert!(bkp.path.exists());
     let _ = fs::remove_file(&bkp.path);
@@ -90,7 +90,10 @@ fn months_lifecycle_clone_empty_delete_and_full_reset() {
     // Vaciar mes.
     let emptied = db.empty_month_verified("2026-03").expect("empty");
     assert_eq!(emptied, workers.len());
-    assert!(db.load_workers_for_period("2026-03").expect("loaded").is_empty());
+    assert!(db
+        .load_workers_for_period("2026-03")
+        .expect("loaded")
+        .is_empty());
 
     // Borrar mes activo activa el anterior disponible.
     let next = db.delete_month_verified("2026-03").expect("delete");
@@ -212,8 +215,11 @@ fn v1_legacy_plaintext_passwords_migrate_to_argon2id() {
             ",
         )
         .expect("seed v1");
-        raw.execute("INSERT INTO months_snapshots VALUES ('2026-01', 'Enero 2026', 1, 1)", params![])
-            .expect("insert snapshot");
+        raw.execute(
+            "INSERT INTO months_snapshots VALUES ('2026-01', 'Enero 2026', 1, 1)",
+            params![],
+        )
+        .expect("insert snapshot");
     }
 
     let db = Database::open_at(&tmp).expect("upgrade to v3");

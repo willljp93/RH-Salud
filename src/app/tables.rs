@@ -4,7 +4,8 @@ use slint::{ModelRc, SharedString, VecModel};
 
 use crate::app::state::AppState;
 use crate::core::{
-    format_cents, format_clock_hm, parse_cents, ComparisonRow, FixedSchemaField, FIXED_EXCEL_COLUMNS,
+    format_cents, format_clock_hm, parse_cents, ComparisonRow, FixedSchemaField,
+    FIXED_EXCEL_COLUMNS,
 };
 
 pub fn make_column(
@@ -71,7 +72,9 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
             crate::core::SortColumn::Vinculo => a.vinculo.cmp(&b.vinculo),
             crate::core::SortColumn::Basic => a.basic_salary_cents.cmp(&b.basic_salary_cents),
             crate::core::SortColumn::Seniority => a.seniority_cents.cmp(&b.seniority_cents),
-            crate::core::SortColumn::Total => a.calculated_total_cents.cmp(&b.calculated_total_cents),
+            crate::core::SortColumn::Total => {
+                a.calculated_total_cents.cmp(&b.calculated_total_cents)
+            }
         };
         if state.sort_asc {
             ord
@@ -87,7 +90,10 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
             .into_iter()
             .map(|w| {
                 let selected = state.selected_plazas.contains(&w.plaza);
-                let has_error = state.audit.iter().any(|a| a.plaza == w.plaza && a.is_error && !a.resolved && !a.ignored);
+                let has_error = state
+                    .audit
+                    .iter()
+                    .any(|a| a.plaza == w.plaza && a.is_error && !a.resolved && !a.ignored);
                 crate::PlantillaListRow {
                     is_group: false,
                     collapsed: false,
@@ -104,7 +110,9 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
                     vinculo: SharedString::from(&w.vinculo),
                     basic_label: SharedString::from(format_cents(w.basic_salary_cents)),
                     seniority_label: SharedString::from(format_cents(w.seniority_cents)),
-                    additionals_label: SharedString::from(format_cents(w.calculated_total_cents - w.basic_salary_cents - w.seniority_cents)),
+                    additionals_label: SharedString::from(format_cents(
+                        w.calculated_total_cents - w.basic_salary_cents - w.seniority_cents,
+                    )),
                     total_label: SharedString::from(format_cents(w.calculated_total_cents)),
                     vacant: w.vacant,
                     has_error,
@@ -164,7 +172,10 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
         if !collapsed {
             for w in workers {
                 let selected = state.selected_plazas.contains(&w.plaza);
-                let has_error = state.audit.iter().any(|a| a.plaza == w.plaza && a.is_error && !a.resolved && !a.ignored);
+                let has_error = state
+                    .audit
+                    .iter()
+                    .any(|a| a.plaza == w.plaza && a.is_error && !a.resolved && !a.ignored);
                 out.push(crate::PlantillaListRow {
                     is_group: false,
                     collapsed: false,
@@ -181,7 +192,9 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
                     vinculo: SharedString::from(&w.vinculo),
                     basic_label: SharedString::from(format_cents(w.basic_salary_cents)),
                     seniority_label: SharedString::from(format_cents(w.seniority_cents)),
-                    additionals_label: SharedString::from(format_cents(w.calculated_total_cents - w.basic_salary_cents - w.seniority_cents)),
+                    additionals_label: SharedString::from(format_cents(
+                        w.calculated_total_cents - w.basic_salary_cents - w.seniority_cents,
+                    )),
                     total_label: SharedString::from(format_cents(w.calculated_total_cents)),
                     vacant: w.vacant,
                     has_error,
@@ -200,13 +213,62 @@ pub fn build_comparison_table(
     comp_rows: &[ComparisonRow],
 ) -> (Vec<crate::TableColumn>, Vec<crate::TableRow>) {
     let cols = vec![
-        make_column(0, "Estamento", 180.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
-        make_column(1, &format!("Plazas {}", state.comp_base_period), 110.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(2, &format!("Plazas {}", state.comp_target_period), 110.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(3, "Dif. Plazas", 90.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(4, &format!("Nómina {}", state.comp_base_period), 130.0, crate::DataAlignment::Right, true, crate::DataSortDirection::None),
-        make_column(5, &format!("Nómina {}", state.comp_target_period), 130.0, crate::DataAlignment::Right, true, crate::DataSortDirection::None),
-        make_column(6, "Variación Nómina", 130.0, crate::DataAlignment::Right, true, crate::DataSortDirection::None),
+        make_column(
+            0,
+            "Estamento",
+            180.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            1,
+            &format!("Plazas {}", state.comp_base_period),
+            110.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            2,
+            &format!("Plazas {}", state.comp_target_period),
+            110.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            3,
+            "Dif. Plazas",
+            90.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            4,
+            &format!("Nómina {}", state.comp_base_period),
+            130.0,
+            crate::DataAlignment::Right,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            5,
+            &format!("Nómina {}", state.comp_target_period),
+            130.0,
+            crate::DataAlignment::Right,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            6,
+            "Variación Nómina",
+            130.0,
+            crate::DataAlignment::Right,
+            true,
+            crate::DataSortDirection::None,
+        ),
     ];
 
     let rows = comp_rows
@@ -244,12 +306,54 @@ pub fn build_comparison_table(
 // ----------------------------------------------------------------------------
 pub fn build_scales_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<crate::TableRow>) {
     let cols = vec![
-        make_column(0, "Grupo Salarial", 120.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(1, "Salario Básico", 140.0, crate::DataAlignment::Right, true, crate::DataSortDirection::None),
-        make_column(2, "Antigüedad Base", 140.0, crate::DataAlignment::Right, true, crate::DataSortDirection::None),
-        make_column(3, "Nocturnidad", 140.0, crate::DataAlignment::Right, true, crate::DataSortDirection::None),
-        make_column(4, "Adicionales", 140.0, crate::DataAlignment::Right, true, crate::DataSortDirection::None),
-        make_column(5, "Total Estimado", 150.0, crate::DataAlignment::Right, true, crate::DataSortDirection::None),
+        make_column(
+            0,
+            "Grupo Salarial",
+            120.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            1,
+            "Salario Básico",
+            140.0,
+            crate::DataAlignment::Right,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            2,
+            "Antigüedad Base",
+            140.0,
+            crate::DataAlignment::Right,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            3,
+            "Nocturnidad",
+            140.0,
+            crate::DataAlignment::Right,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            4,
+            "Adicionales",
+            140.0,
+            crate::DataAlignment::Right,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            5,
+            "Total Estimado",
+            150.0,
+            crate::DataAlignment::Right,
+            true,
+            crate::DataSortDirection::None,
+        ),
     ];
 
     let rows = state
@@ -258,7 +362,9 @@ pub fn build_scales_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<cra
         .enumerate()
         .filter(|(_, s)| {
             state.scale_search.is_empty()
-                || s.group.to_lowercase().contains(&state.scale_search.to_lowercase())
+                || s.group
+                    .to_lowercase()
+                    .contains(&state.scale_search.to_lowercase())
         })
         .map(|(idx, s)| {
             let selected = state.selected_scales.contains(&s.group);
@@ -285,9 +391,30 @@ pub fn build_scales_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<cra
 // ----------------------------------------------------------------------------
 pub fn build_activity_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<crate::TableRow>) {
     let cols = vec![
-        make_column(0, "Fecha / Hora", 150.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(1, "Usuario", 140.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
-        make_column(2, "Acción Realizada", 380.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
+        make_column(
+            0,
+            "Fecha / Hora",
+            150.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            1,
+            "Usuario",
+            140.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            2,
+            "Acción Realizada",
+            380.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
     ];
 
     let rows = state
@@ -316,11 +443,46 @@ pub fn build_activity_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<c
 // ----------------------------------------------------------------------------
 pub fn build_audit_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<crate::TableRow>) {
     let cols = vec![
-        make_column(0, "Plaza", 80.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(1, "Severidad", 90.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(2, "Trabajador", 180.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
-        make_column(3, "Mensaje de Validación", 320.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
-        make_column(4, "Estado / Solución", 160.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
+        make_column(
+            0,
+            "Plaza",
+            80.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            1,
+            "Severidad",
+            90.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            2,
+            "Trabajador",
+            180.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            3,
+            "Mensaje de Validación",
+            320.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            4,
+            "Estado / Solución",
+            160.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
     ];
 
     let rows = state
@@ -368,11 +530,46 @@ pub fn build_audit_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<crat
 // ----------------------------------------------------------------------------
 pub fn build_users_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<crate::TableRow>) {
     let cols = vec![
-        make_column(0, "Usuario", 140.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
-        make_column(1, "Nombre Completo", 220.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
-        make_column(2, "Rol", 120.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(3, "Exportar", 90.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(4, "Estado", 90.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
+        make_column(
+            0,
+            "Usuario",
+            140.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            1,
+            "Nombre Completo",
+            220.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            2,
+            "Rol",
+            120.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            3,
+            "Exportar",
+            90.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            4,
+            "Estado",
+            90.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
     ];
 
     let rows = state
@@ -408,11 +605,46 @@ pub fn build_users_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<crat
 // ----------------------------------------------------------------------------
 pub fn build_mapping_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<crate::TableRow>) {
     let cols = vec![
-        make_column(0, "Columna en BD", 180.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
-        make_column(1, "Encabezado Esperado", 220.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
-        make_column(2, "Tipo de Dato", 110.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(3, "Rol", 110.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(4, "Estado Mapeo", 110.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
+        make_column(
+            0,
+            "Columna en BD",
+            180.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            1,
+            "Encabezado Esperado",
+            220.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            2,
+            "Tipo de Dato",
+            110.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            3,
+            "Rol",
+            110.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            4,
+            "Estado Mapeo",
+            110.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
     ];
 
     let rows = FIXED_EXCEL_COLUMNS
@@ -442,12 +674,54 @@ pub fn build_mapping_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<cr
 // ----------------------------------------------------------------------------
 pub fn build_schema_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<crate::TableRow>) {
     let cols = vec![
-        make_column(0, "Clave", 140.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
-        make_column(1, "Nombre Visible", 180.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
-        make_column(2, "Tipo", 110.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(3, "Suma Nómina", 100.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(4, "Visible", 90.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(5, "Fórmula", 160.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
+        make_column(
+            0,
+            "Clave",
+            140.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            1,
+            "Nombre Visible",
+            180.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            2,
+            "Tipo",
+            110.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            3,
+            "Suma Nómina",
+            100.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            4,
+            "Visible",
+            90.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            5,
+            "Fórmula",
+            160.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
     ];
 
     let rows = state
@@ -479,11 +753,46 @@ pub fn build_schema_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<cra
 // ----------------------------------------------------------------------------
 pub fn build_catalogs_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<crate::TableRow>) {
     let cols = vec![
-        make_column(0, "Código", 90.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(1, "Denominación", 240.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
-        make_column(2, "Prefijo Plaza", 110.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
-        make_column(3, "Alias Mapeo", 200.0, crate::DataAlignment::Left, true, crate::DataSortDirection::None),
-        make_column(4, "Estado", 90.0, crate::DataAlignment::Center, true, crate::DataSortDirection::None),
+        make_column(
+            0,
+            "Código",
+            90.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            1,
+            "Denominación",
+            240.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            2,
+            "Prefijo Plaza",
+            110.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            3,
+            "Alias Mapeo",
+            200.0,
+            crate::DataAlignment::Left,
+            true,
+            crate::DataSortDirection::None,
+        ),
+        make_column(
+            4,
+            "Estado",
+            90.0,
+            crate::DataAlignment::Center,
+            true,
+            crate::DataSortDirection::None,
+        ),
     ];
 
     let rows = state
@@ -491,8 +800,12 @@ pub fn build_catalogs_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<c
         .iter()
         .filter(|c| {
             state.catalog_search.is_empty()
-                || c.name.to_lowercase().contains(&state.catalog_search.to_lowercase())
-                || c.code.to_lowercase().contains(&state.catalog_search.to_lowercase())
+                || c.name
+                    .to_lowercase()
+                    .contains(&state.catalog_search.to_lowercase())
+                || c.code
+                    .to_lowercase()
+                    .contains(&state.catalog_search.to_lowercase())
         })
         .map(|c| {
             let selected = state.selected_catalogs.contains(&c.id);

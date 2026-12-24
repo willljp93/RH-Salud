@@ -408,7 +408,14 @@ fn is_ignored_row_marker(text_upper: &str, row_has_person_data: bool) -> bool {
     }
     let sig_marker = matches!(
         first_word,
-        "ELABORADO" | "REVISADO" | "APROBADO" | "CONFECCIONADO" | "FIRMA:" | "FIRMAS:" | "FIRMA" | "FIRMAS"
+        "ELABORADO"
+            | "REVISADO"
+            | "APROBADO"
+            | "CONFECCIONADO"
+            | "FIRMA:"
+            | "FIRMAS:"
+            | "FIRMA"
+            | "FIRMAS"
     );
     sig_marker && !row_has_person_data
 }
@@ -611,7 +618,14 @@ fn build_workers_from_rows(
             let label = FIXED_EXCEL_COLUMNS
                 .get(idx)
                 .map_or("Importe", |f| f.excel_header);
-            parse_strict_money_field(&get_cell(row, idx), &plaza, &display_name, label, locale, errs)
+            parse_strict_money_field(
+                &get_cell(row, idx),
+                &plaza,
+                &display_name,
+                label,
+                locale,
+                errs,
+            )
         };
         let basic_cents = parse_money(9, &mut money_errors);
         let reported_str = get_cell(row, 22);
@@ -846,8 +860,7 @@ pub fn parse_real_layout_rows(
         let f_raw = cell(row, 5);
         let f_parsed = parse_cents_with_locale(&f_raw, locale);
         let a_low = a.to_lowercase();
-        let row_is_header_only =
-            b.is_empty() && d.is_empty() && e.is_empty() && f_parsed.is_none();
+        let row_is_header_only = b.is_empty() && d.is_empty() && e.is_empty() && f_parsed.is_none();
 
         if a.is_empty() && row_is_header_only {
             continue;
@@ -954,7 +967,8 @@ pub fn parse_real_layout_rows(
         let maestria_cents = parse_col(15, "Maestría", &mut money_errors);
         let teaching_cat_cents = parse_col(16, "Categoría docente", &mut money_errors);
         let as_doc_cents = parse_col(19, "A.S.DOC", &mut money_errors);
-        let hospitalized_patients_cents = parse_col(20, "Pacientes Hospitalizados", &mut money_errors);
+        let hospitalized_patients_cents =
+            parse_col(20, "Pacientes Hospitalizados", &mut money_errors);
         let c_espc_cents = parse_col(21, "C.ESPC", &mut money_errors);
         let g_elec_cents = parse_col(22, "G.ELEC", &mut money_errors);
         let ptes_hosp_cents = parse_col(23, "Ptes.Hosp", &mut money_errors);
@@ -1014,7 +1028,8 @@ fn summarize_sheet_preview(
 ) -> (SheetPreviewInfo, usize, Vec<bool>, Vec<String>, usize) {
     let default_schema = default_schema_columns();
     let (target_period, target_label, needs_year) = infer_period_from_sheet_name(&sheet_name);
-    let use_real_layout = overrides.is_none_or(|m| m.is_empty()) && looks_like_real_a_aa_layout(rows);
+    let use_real_layout =
+        overrides.is_none_or(|m| m.is_empty()) && looks_like_real_a_aa_layout(rows);
     if use_real_layout {
         let (workers, skipped_separators, sections, money_errors) =
             parse_real_layout_rows(rows, &target_period, locale);

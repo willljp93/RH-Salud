@@ -505,7 +505,10 @@ pub fn app_data_dir() -> PathBuf {
         }
         if let Some(home) = std::env::var_os("HOME") {
             if !home.is_empty() {
-                return PathBuf::from(home).join(".local").join("share").join("rh-salud");
+                return PathBuf::from(home)
+                    .join(".local")
+                    .join("share")
+                    .join("rh-salud");
             }
         }
         std::env::temp_dir().join("rh-salud")

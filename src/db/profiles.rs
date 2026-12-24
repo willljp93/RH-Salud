@@ -79,7 +79,13 @@ fn encode_mapping_lines(map: &HashMap<String, String>) -> String {
     pairs.sort_by(|a, b| a.0.cmp(b.0));
     pairs
         .into_iter()
-        .map(|(k, v)| format!("{}={}", k.replace(['\n', '\r'], " "), v.replace(['\n', '\r'], " ")))
+        .map(|(k, v)| {
+            format!(
+                "{}={}",
+                k.replace(['\n', '\r'], " "),
+                v.replace(['\n', '\r'], " ")
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }

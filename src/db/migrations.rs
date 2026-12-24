@@ -456,11 +456,9 @@ impl Database {
 
         let active_cnt: i64 = self
             .conn
-            .query_row(
-                "SELECT COUNT(*) FROM months WHERE is_active = 1",
-                [],
-                |r| r.get(0),
-            )
+            .query_row("SELECT COUNT(*) FROM months WHERE is_active = 1", [], |r| {
+                r.get(0)
+            })
             .map_err(|e| format!("Error verificando mes activo: {e}"))?;
         if active_cnt == 0 {
             self.conn

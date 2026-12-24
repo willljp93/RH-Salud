@@ -92,9 +92,9 @@ pub fn authenticate<'a>(
     password: &str,
 ) -> Option<&'a UserAccount> {
     let uname = username.trim().to_lowercase();
-    users
-        .iter()
-        .find(|u| u.active && u.username.to_lowercase() == uname && verify_secret(password, &u.password_hash))
+    users.iter().find(|u| {
+        u.active && u.username.to_lowercase() == uname && verify_secret(password, &u.password_hash)
+    })
 }
 
 /// Determina si un rol puede ver una pantalla en la barra lateral y acceder a ella.

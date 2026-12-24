@@ -65,7 +65,10 @@ impl Database {
         for (idx, (sh, audit_items)) in sheets.iter().zip(audits.iter()).enumerate() {
             let clean_period = sh.target_period.trim();
             if clean_period.is_empty() {
-                return Err(format!("La hoja \"{}\" no tiene período asignado.", sh.sheet_name));
+                return Err(format!(
+                    "La hoja \"{}\" no tiene período asignado.",
+                    sh.sheet_name
+                ));
             }
             let clean_label = if sh.target_label.trim().is_empty() {
                 clean_period
@@ -186,11 +189,7 @@ impl Database {
         Ok(out)
     }
 
-    pub fn save_audit_for_period(
-        &self,
-        period: &str,
-        items: &[AuditItem],
-    ) -> Result<(), String> {
+    pub fn save_audit_for_period(&self, period: &str, items: &[AuditItem]) -> Result<(), String> {
         let tx = self
             .conn
             .unchecked_transaction()
@@ -379,7 +378,9 @@ fn write_audit_in_tx(
     )
     .map_err(|e| format!("Error limpiando auditoría de {period}: {e}"))?;
     let base_id: i64 = tx
-        .query_row("SELECT COALESCE(MAX(id), 0) FROM audit_items", [], |r| r.get(0))
+        .query_row("SELECT COALESCE(MAX(id), 0) FROM audit_items", [], |r| {
+            r.get(0)
+        })
         .map_err(|e| format!("Error calculando id base de auditoría: {e}"))?;
     for (idx, a) in items.iter().enumerate() {
         let row_id = base_id + idx as i64 + 1;

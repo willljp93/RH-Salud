@@ -539,7 +539,11 @@ impl WorkerRecord {
             .sum()
     }
 
-    pub fn column_display_value(&self, col: &SchemaColumnDef, schema: &[SchemaColumnDef]) -> String {
+    pub fn column_display_value(
+        &self,
+        col: &SchemaColumnDef,
+        schema: &[SchemaColumnDef],
+    ) -> String {
         match col.key.as_str() {
             "nombre_apellidos" => self.full_name.clone(),
             "categoria" => self.category.clone(),
@@ -562,10 +566,9 @@ impl WorkerRecord {
                     format_cents(self.column_money_cents(&col.key))
                 }
                 SchemaDataType::Integer => (self.column_money_cents(&col.key) / 100).to_string(),
-                SchemaDataType::Decimal => format!(
-                    "{:.2}",
-                    self.column_money_cents(&col.key) as f64 / 100.0
-                ),
+                SchemaDataType::Decimal => {
+                    format!("{:.2}", self.column_money_cents(&col.key) as f64 / 100.0)
+                }
                 SchemaDataType::Boolean => {
                     if self.column_money_cents(&col.key) != 0 {
                         "Sí".to_string()
@@ -573,13 +576,16 @@ impl WorkerRecord {
                         "No".to_string()
                     }
                 }
-                _ => self.extra_cents.get(&col.key).map_or_else(String::new, |&c| {
-                    if c == 0 {
-                        String::new()
-                    } else {
-                        format_cents(c)
-                    }
-                }),
+                _ => self
+                    .extra_cents
+                    .get(&col.key)
+                    .map_or_else(String::new, |&c| {
+                        if c == 0 {
+                            String::new()
+                        } else {
+                            format_cents(c)
+                        }
+                    }),
             },
         }
     }
@@ -644,8 +650,11 @@ impl WorkerRecord {
     }
 
     pub fn refresh_demographics_for_period(&mut self) {
-        let (sex, age_bracket) =
-            crate::core::locale::derive_ci_demographics(&self.ci, self.vacant, period_year(&self.period));
+        let (sex, age_bracket) = crate::core::locale::derive_ci_demographics(
+            &self.ci,
+            self.vacant,
+            period_year(&self.period),
+        );
         self.sex = sex;
         self.age_bracket = age_bracket;
     }

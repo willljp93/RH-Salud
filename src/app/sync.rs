@@ -54,12 +54,19 @@ pub fn sync_all(app: &AppWindow, state: &AppState) {
     app.set_months_list(ModelRc::new(VecModel::from(month_rows)));
 
     // 3. Dashboard analítico
-    let stats = compute_dashboard_stats_with_schema(&state.workers, &state.audit, &state.schema_cols);
+    let stats =
+        compute_dashboard_stats_with_schema(&state.workers, &state.audit, &state.schema_cols);
     app.set_kpi_plazas(SharedString::from(stats.total_plazas.to_string()));
-    app.set_kpi_covered(SharedString::from(format!("{} / {}", stats.covered_plazas, stats.vacant_plazas)));
+    app.set_kpi_covered(SharedString::from(format!(
+        "{} / {}",
+        stats.covered_plazas, stats.vacant_plazas
+    )));
     app.set_kpi_women(SharedString::from(format!("{:.1} %", stats.women_pct)));
     app.set_kpi_mission(SharedString::from(stats.mission_count.to_string()));
-    app.set_kpi_links(SharedString::from(format!("{} / {}", stats.plantilla_links, stats.contrato_links)));
+    app.set_kpi_links(SharedString::from(format!(
+        "{} / {}",
+        stats.plantilla_links, stats.contrato_links
+    )));
     app.set_kpi_unique(SharedString::from(stats.unique_ci_count.to_string()));
     app.set_kpi_payroll(SharedString::from(format_cents(stats.total_payroll_cents)));
     app.set_kpi_alerts(SharedString::from(stats.active_errors_count.to_string()));
@@ -68,20 +75,39 @@ pub fn sync_all(app: &AppWindow, state: &AppState) {
     app.set_resolved_audit_count(stats.resolved_count as i32);
     app.set_audit_error_badge(stats.active_errors_count as i32);
 
-    let est_labels: Vec<SharedString> = stats.estamento_bars.iter().map(|b| SharedString::from(&b.label)).collect();
-    let est_covered: Vec<f32> = stats.estamento_bars.iter().map(|b| b.covered as f32).collect();
-    let est_vacant: Vec<f32> = stats.estamento_bars.iter().map(|b| b.vacant as f32).collect();
+    let est_labels: Vec<SharedString> = stats
+        .estamento_bars
+        .iter()
+        .map(|b| SharedString::from(&b.label))
+        .collect();
+    let est_covered: Vec<f32> = stats
+        .estamento_bars
+        .iter()
+        .map(|b| b.covered as f32)
+        .collect();
+    let est_vacant: Vec<f32> = stats
+        .estamento_bars
+        .iter()
+        .map(|b| b.vacant as f32)
+        .collect();
     app.set_est_labels(ModelRc::new(VecModel::from(est_labels)));
     app.set_est_covered(ModelRc::new(VecModel::from(est_covered)));
     app.set_est_vacant(ModelRc::new(VecModel::from(est_vacant)));
 
-    let group_labels: Vec<SharedString> = stats.group_bars.iter().map(|b| SharedString::from(&b.label)).collect();
+    let group_labels: Vec<SharedString> = stats
+        .group_bars
+        .iter()
+        .map(|b| SharedString::from(&b.label))
+        .collect();
     let group_counts: Vec<f32> = stats.group_bars.iter().map(|b| b.ratio * 100.0).collect();
     app.set_group_labels(ModelRc::new(VecModel::from(group_labels)));
     app.set_group_counts(ModelRc::new(VecModel::from(group_counts)));
 
     let age_dist = age_sex_distribution(&state.workers, 2026);
-    let age_labels: Vec<SharedString> = age_dist.iter().map(|a| SharedString::from(&a.bracket)).collect();
+    let age_labels: Vec<SharedString> = age_dist
+        .iter()
+        .map(|a| SharedString::from(&a.bracket))
+        .collect();
     let age_women: Vec<f32> = age_dist.iter().map(|a| a.women as f32).collect();
     let age_men: Vec<f32> = age_dist.iter().map(|a| a.men as f32).collect();
     app.set_age_labels(ModelRc::new(VecModel::from(age_labels)));
@@ -90,8 +116,17 @@ pub fn sync_all(app: &AppWindow, state: &AppState) {
 
     // 4. Plantilla / Nómina (Tabla propia potente)
     let plantilla_items = build_plantilla_items(state);
-    let total_payroll: i64 = state.workers.iter().filter(|w| state.filter.matches(w)).map(|w| w.calculated_total_cents).sum();
-    let filtered_count = state.workers.iter().filter(|w| state.filter.matches(w)).count();
+    let total_payroll: i64 = state
+        .workers
+        .iter()
+        .filter(|w| state.filter.matches(w))
+        .map(|w| w.calculated_total_cents)
+        .sum();
+    let filtered_count = state
+        .workers
+        .iter()
+        .filter(|w| state.filter.matches(w))
+        .count();
     app.set_filtered_workers_count(filtered_count as i32);
     app.set_filtered_total_sum(SharedString::from(format_cents(total_payroll)));
     app.set_selected_plazas_count(state.selected_plazas.len() as i32);
@@ -105,7 +140,11 @@ pub fn sync_all(app: &AppWindow, state: &AppState) {
         period: state.comp_base_period.clone(),
         label: state.comp_base_period.clone(),
         closed: true,
-        workers: state.db.as_ref().and_then(|d| d.load_workers_for_period(&state.comp_base_period).ok()).unwrap_or_default(),
+        workers: state
+            .db
+            .as_ref()
+            .and_then(|d| d.load_workers_for_period(&state.comp_base_period).ok())
+            .unwrap_or_default(),
     };
     let snap_target = MonthSnapshot {
         period: state.comp_target_period.clone(),
@@ -188,7 +227,9 @@ pub fn sync_all(app: &AppWindow, state: &AppState) {
     if let Some(ref err) = state.db_error {
         app.set_db_fatal_error(true);
         app.set_db_fatal_msg(SharedString::from(err));
-        app.set_db_fatal_path(SharedString::from(crate::db::database_path().to_string_lossy().to_string()));
+        app.set_db_fatal_path(SharedString::from(
+            crate::db::database_path().to_string_lossy().to_string(),
+        ));
     } else {
         app.set_db_fatal_error(false);
     }
