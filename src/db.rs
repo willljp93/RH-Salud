@@ -191,7 +191,11 @@ impl Database {
         // Metadatos extendidos en schema_columns.
         self.ensure_column("schema_columns", "required", "INTEGER NOT NULL DEFAULT 0")?;
         self.ensure_column("schema_columns", "is_unique", "INTEGER NOT NULL DEFAULT 0")?;
-        self.ensure_column("schema_columns", "default_value", "TEXT NOT NULL DEFAULT ''")?;
+        self.ensure_column(
+            "schema_columns",
+            "default_value",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
         self.ensure_column("schema_columns", "catalog_key", "TEXT NOT NULL DEFAULT ''")?;
         self.ensure_column("schema_columns", "formula_expr", "TEXT NOT NULL DEFAULT ''")?;
         self.ensure_column("schema_columns", "format_hint", "TEXT NOT NULL DEFAULT ''")?;

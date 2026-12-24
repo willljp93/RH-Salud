@@ -501,9 +501,7 @@ fn sync_wm_picker(ui: &AppWindow, state: &AppState) {
     } else {
         Vec::new()
     };
-    let exact_exists = opts
-        .iter()
-        .any(|o| o.as_str().eq_ignore_ascii_case(q_raw));
+    let exact_exists = opts.iter().any(|o| o.as_str().eq_ignore_ascii_case(q_raw));
     let can_create = state.is_admin()
         && kind_code != "grupo"
         && !kind_code.is_empty()
@@ -5054,10 +5052,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 plaza_prefix: app.get_cm_prefix().trim().to_uppercase(),
                 match_aliases: app.get_cm_aliases().trim().to_string(),
                 default_estamento_id: existing.as_ref().and_then(|e| e.default_estamento_id),
-                sort_order: existing.as_ref().map_or(
-                    st.catalog_slice(kind).len() as i32 + 1,
-                    |e| e.sort_order,
-                ),
+                sort_order: existing
+                    .as_ref()
+                    .map_or(st.catalog_slice(kind).len() as i32 + 1, |e| e.sort_order),
                 active: app.get_cm_active(),
                 note: app.get_cm_note().trim().to_string(),
                 is_system: existing.as_ref().is_some_and(|e| e.is_system),
@@ -5118,7 +5115,12 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 return;
             };
             if entry.is_system {
-                show_toast(&app, &timer, "Opción base protegida; puedes desactivarla.", 2);
+                show_toast(
+                    &app,
+                    &timer,
+                    "Opción base protegida; puedes desactivarla.",
+                    2,
+                );
                 return;
             }
             let refs = st
@@ -5147,7 +5149,11 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 let _ = conn.delete_catalog_entry(kind, entry.id);
             }
             st.reload_catalogs();
-            st.log_activity(format!("Opción eliminada de {}: {}.", kind.label(), entry.name));
+            st.log_activity(format!(
+                "Opción eliminada de {}: {}.",
+                kind.label(),
+                entry.name
+            ));
             sync_catalogs(&app, &st);
             sync_users_and_activity(&app, &st);
             show_toast(&app, &timer, "Opción eliminada del catálogo.", 4);
@@ -5332,12 +5338,7 @@ fn execute_import_summary(
             }
         }
         if let Some(ref conn) = st.db {
-            let _ = conn.upsert_month(
-                &sh.target_period,
-                &sh.target_label,
-                false,
-                20 + idx as i32,
-            );
+            let _ = conn.upsert_month(&sh.target_period, &sh.target_label, false, 20 + idx as i32);
             let _ = conn.save_workers_for_period(&sh.target_period, &sh.workers);
         }
         imported_sheets += 1;
