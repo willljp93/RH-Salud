@@ -2910,10 +2910,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 );
                 return;
             }
-            let Some(path) = core::save_export_file_dialog(
-                &default_name,
-                "Exportar nómina como Excel (.xlsx)",
-            ) else {
+            let Some(path) =
+                core::save_export_file_dialog(&default_name, "Exportar nómina como Excel (.xlsx)")
+            else {
                 show_toast(&app, &timer, "Exportación cancelada.", 1);
                 return;
             };
