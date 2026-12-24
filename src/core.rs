@@ -4089,8 +4089,8 @@ pub fn compute_dashboard_stats(workers: &[WorkerRecord], audit: &[AuditItem]) ->
     }
 }
 
-pub fn suggest_next_plaza(workers: &[WorkerRecord], estamento: &str) -> String {
-    let prefix = match estamento {
+fn plaza_prefix_for(estamento: &str) -> &'static str {
+    match estamento {
         "Cuadros" => "C",
         "Médicos" => "M",
         "Estomatólogos" => "E",
@@ -4101,7 +4101,11 @@ pub fn suggest_next_plaza(workers: &[WorkerRecord], estamento: &str) -> String {
         "Operarios" => "OP",
         "Servicios" => "SE",
         _ => "AD",
-    };
+    }
+}
+
+pub fn suggest_next_plaza(workers: &[WorkerRecord], estamento: &str) -> String {
+    let prefix = plaza_prefix_for(estamento);
     let pattern = format!("{prefix}-");
     let max_num = workers
         .iter()
