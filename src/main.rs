@@ -2283,14 +2283,14 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let w = width_px.clamp(42, 640);
             let ci = col_idx.max(0) as usize;
             let widths = match table_idx {
-                1 => &mut st.prefs.comp_widths,
-                2 => &mut st.prefs.scale_widths,
-                3 => &mut st.prefs.activity_widths,
-                4 => &mut st.prefs.audit_widths,
-                5 => &mut st.prefs.users_widths,
-                6 => &mut st.prefs.mapping_widths,
-                7 => &mut st.prefs.schema_widths,
-                _ => &mut st.prefs.nomina_widths,
+                1 => &mut st.prefs.comp_widths[..],
+                2 => &mut st.prefs.scale_widths[..],
+                3 => &mut st.prefs.activity_widths[..],
+                4 => &mut st.prefs.audit_widths[..],
+                5 => &mut st.prefs.users_widths[..],
+                6 => &mut st.prefs.mapping_widths[..],
+                7 => &mut st.prefs.schema_widths[..],
+                _ => &mut st.prefs.nomina_widths[..],
             };
             if let Some(slot) = widths.get_mut(ci) {
                 *slot = w;
@@ -2352,14 +2352,14 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let align = ColAlign::from_index(align_idx);
             let ci = col_idx.max(0) as usize;
             let aligns = match table_idx {
-                1 => &mut st.prefs.comp_align,
-                2 => &mut st.prefs.scale_align,
-                3 => &mut st.prefs.activity_align,
-                4 => &mut st.prefs.audit_align,
-                5 => &mut st.prefs.users_align,
-                6 => &mut st.prefs.mapping_align,
-                7 => &mut st.prefs.schema_align,
-                _ => &mut st.prefs.nomina_align,
+                1 => &mut st.prefs.comp_align[..],
+                2 => &mut st.prefs.scale_align[..],
+                3 => &mut st.prefs.activity_align[..],
+                4 => &mut st.prefs.audit_align[..],
+                5 => &mut st.prefs.users_align[..],
+                6 => &mut st.prefs.mapping_align[..],
+                7 => &mut st.prefs.schema_align[..],
+                _ => &mut st.prefs.nomina_align[..],
             };
             if let Some(slot) = aligns.get_mut(ci) {
                 *slot = align;
