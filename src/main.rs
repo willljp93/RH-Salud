@@ -1610,8 +1610,9 @@ fn sync_import_export(ui: &AppWindow, state: &AppState) {
             format!("Hoja «{}»", info.sheet_name)
         };
         let summary = format!(
-            "{sheet_lbl} · fila encabezados {} · {size_lbl} · {} col. detectadas · \
+            "{sheet_lbl} · año {} · fila encabezados {} · {size_lbl} · {} col. detectadas · \
              {}/23 mapeadas · {} fila(s) estimada(s) · {} plaza(s) leída(s).",
+            info.import_year,
             info.header_row,
             info.detected_columns,
             info.matched_columns,
