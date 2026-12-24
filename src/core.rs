@@ -4191,10 +4191,7 @@ fn score_column_for_field(
                     let alpha = t.chars().any(|c| c.is_alphabetic());
                     let multi = t.split_whitespace().count() >= 2;
                     let low = t.to_lowercase();
-                    if alpha
-                        && !low.contains("vacante")
-                        && !t.chars().all(|c| c.is_ascii_digit())
-                    {
+                    if alpha && !low.contains("vacante") && !t.chars().all(|c| c.is_ascii_digit()) {
                         score += if multi { 4 } else { 2 };
                     }
                 }
