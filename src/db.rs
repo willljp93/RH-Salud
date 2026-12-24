@@ -89,10 +89,11 @@ impl Database {
         let Ok(mut stmt) = self.conn.prepare(&sql) else {
             return false;
         };
-        let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(1)) else {
-            return false;
-        };
-        rows.filter_map(Result::ok).any(|name| name == column)
+        let mut exists = false;
+        if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(1)) {
+            exists = rows.filter_map(Result::ok).any(|name| name == column);
+        }
+        exists
     }
 
     fn ensure_column(&self, table: &str, column: &str, ddl: &str) -> Result<(), String> {
