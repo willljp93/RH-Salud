@@ -5406,14 +5406,10 @@ fn looks_like_real_a_aa_layout(rows: &[Vec<String>]) -> bool {
         .get(1)
         .is_some_and(|s| s.trim().to_ascii_lowercase().starts_with("cat"));
     let has_ci_d = combined.contains("ci") || combined.contains("carnet");
-    let has_sep = rows
-        .iter()
-        .skip(2)
-        .take(25)
-        .any(|r| {
-            r.first()
-                .is_some_and(|a| match_real_estamento_separator(a).is_some())
-        });
+    let has_sep = rows.iter().skip(2).take(25).any(|r| {
+        r.first()
+            .is_some_and(|a| match_real_estamento_separator(a).is_some())
+    });
     (has_cat_b && has_ci_d) || (has_sep && rows.iter().any(|r| r.len() >= 20))
 }
 
@@ -5658,8 +5654,8 @@ pub fn inspect_import_file(path: &Path) -> Result<ImportFileSummary, String> {
     let mut detected_columns = 0usize;
 
     if is_binary_excel {
-        let mut wb =
-            open_workbook_auto(path).map_err(|e| format!("No se pudo abrir el libro Excel: {e}"))?;
+        let mut wb = open_workbook_auto(path)
+            .map_err(|e| format!("No se pudo abrir el libro Excel: {e}"))?;
         let names = wb.sheet_names().to_vec();
         if names.is_empty() {
             return Err("El archivo Excel no contiene hojas.".to_string());
