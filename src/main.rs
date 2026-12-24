@@ -1583,6 +1583,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
             let val = value.to_string();
+            let ok_period = val == OLDER_PERIOD || val == PREV_PERIOD || val == ACTIVE_PERIOD;
             match kind.as_str() {
                 "estamento" => st.filter.estamento = val,
                 "category" => st.filter.category = val,
@@ -1599,35 +1600,27 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                     st.audit_type_filter = val;
                     sync_audit(&app, &st);
                 }
-                "comp_base" => {
-                    if val == OLDER_PERIOD || val == PREV_PERIOD || val == ACTIVE_PERIOD {
-                        st.comp_base_period = val;
-                        sync_comparison(&app, &st);
-                    }
+                "comp_base" if ok_period => {
+                    st.comp_base_period = val;
+                    sync_comparison(&app, &st);
                 }
-                "comp_target" => {
-                    if val == OLDER_PERIOD || val == PREV_PERIOD || val == ACTIVE_PERIOD {
-                        st.comp_target_period = val;
-                        sync_comparison(&app, &st);
-                    }
+                "comp_target" if ok_period => {
+                    st.comp_target_period = val;
+                    sync_comparison(&app, &st);
                 }
-                "export_from" => {
-                    if val == OLDER_PERIOD || val == PREV_PERIOD || val == ACTIVE_PERIOD {
-                        st.export_month_from = val;
-                        if period_order(&st.export_month_from) > period_order(&st.export_month_to) {
-                            st.export_month_to = st.export_month_from.clone();
-                        }
-                        sync_import_export(&app, &st);
+                "export_from" if ok_period => {
+                    st.export_month_from = val;
+                    if period_order(&st.export_month_from) > period_order(&st.export_month_to) {
+                        st.export_month_to = st.export_month_from.clone();
                     }
+                    sync_import_export(&app, &st);
                 }
-                "export_to" => {
-                    if val == OLDER_PERIOD || val == PREV_PERIOD || val == ACTIVE_PERIOD {
-                        st.export_month_to = val;
-                        if period_order(&st.export_month_to) < period_order(&st.export_month_from) {
-                            st.export_month_from = st.export_month_to.clone();
-                        }
-                        sync_import_export(&app, &st);
+                "export_to" if ok_period => {
+                    st.export_month_to = val;
+                    if period_order(&st.export_month_to) < period_order(&st.export_month_from) {
+                        st.export_month_from = st.export_month_to.clone();
                     }
+                    sync_import_export(&app, &st);
                 }
                 _ => {}
             }
