@@ -4339,12 +4339,7 @@ fn cell_to_text(cell: &calamine::Data) -> String {
     }
 }
 
-type ParsedRowsResult = (
-    Vec<String>,
-    usize,
-    Vec<Option<usize>>,
-    Vec<WorkerRecord>,
-);
+type ParsedRowsResult = (Vec<String>, usize, Vec<Option<usize>>, Vec<WorkerRecord>);
 
 fn build_workers_from_rows(rows: &[Vec<String>], active_period: &str) -> ParsedRowsResult {
     let mut best_row_idx = 0usize;
