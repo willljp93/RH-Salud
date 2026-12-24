@@ -1761,7 +1761,7 @@ component TableCheckBox inherits Rectangle {
         y: 2px;
         name: "check";
         size: 13px;
-        stroke-w: 2.6;
+        stroke-w: 2.6px;
         tint: Theme.on-accent;
     }
 
@@ -1958,7 +1958,7 @@ component DynamicChartCard inherits Card {
                     commands: s.svg_path;
                     fill: s.color;
                     stroke: Theme.surface;
-                    stroke-width: 1.5;
+                    stroke-width: 1.5px;
                 }
                 Rectangle {
                     x: 52px;
@@ -2171,7 +2171,7 @@ export component AppWindow inherits Window {
     in-out property <string> wm-source-col: "total_a_cobrar_cents";
     in-out property <string> wm-group-by: "estamento";
     in-out property <string> wm-metric: "sum";
-    in-out property <string> wm-error: "";
+    in-out property <string> wmod-error: "";
 
     // Modal Ajustes de tabla
     in-out property <bool> table-settings-open: false;
@@ -6476,7 +6476,7 @@ export component AppWindow inherits Window {
                         ActionBtn { small: true; label: "Suma"; active: root.wm-metric == "sum"; clicked => { root.wm-metric = "sum"; } }
                         ActionBtn { small: true; label: "Promedio"; active: root.wm-metric == "avg"; clicked => { root.wm-metric = "avg"; } }
                     }
-                    if root.wm-error != "": Text { text: root.wm-error; font-size: Theme.font-xs; color: Theme.danger; wrap: word-wrap; }
+                    if root.wmod-error != "": Text { text: root.wmod-error; font-size: Theme.font-xs; color: Theme.danger; wrap: word-wrap; }
                     HorizontalLayout {
                         spacing: 8px; alignment: end;
                         ActionBtn { small: true; label: "Cancelar"; clicked => { root.cancel-widget-modal(); } }

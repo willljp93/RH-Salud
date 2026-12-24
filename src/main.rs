@@ -4357,7 +4357,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             app.set_wm_source_col("total_a_cobrar_cents".into());
             app.set_wm_group_by("estamento".into());
             app.set_wm_metric("sum".into());
-            app.set_wm_error("".into());
+            app.set_wmod_error("".into());
             app.set_widget_modal_open(true);
         });
     }
@@ -4385,7 +4385,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             app.set_wm_source_col(w.source_col.as_str().into());
             app.set_wm_group_by(w.group_by.as_str().into());
             app.set_wm_metric(w.metric.as_str().into());
-            app.set_wm_error("".into());
+            app.set_wmod_error("".into());
             app.set_widget_modal_open(true);
         });
     }
@@ -4412,7 +4412,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             }
             let title = app.get_wm_title_text().trim().to_string();
             if title.is_empty() {
-                app.set_wm_error("Escribe un título para el bloque.".into());
+                app.set_wmod_error("Escribe un título para el bloque.".into());
                 return;
             }
             let kind = app.get_wm_kind().trim().to_string();
