@@ -3908,9 +3908,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                     .schema_cols
                     .iter()
                     .find(|c| c.key == k)
-                    .map(|c| {
-                        format!("{}\t{}\t{}", c.display_name, c.key, c.excel_source)
-                    }),
+                    .map(|c| format!("{}\t{}\t{}", c.display_name, c.key, c.excel_source)),
                 _ => st.workers.iter().find(|w| w.plaza == k).map(|w| {
                     format!(
                         "{}\t{}\t{}\t{}\t{}",
@@ -3995,9 +3993,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                     st.pending_delete_kind = "worker".to_string();
                     st.pending_delete_key = k.clone();
                     app.set_dc_title("Eliminar plaza".into());
-                    app.set_dc_message(
-                        format!("Se eliminará la plaza {k} del mes activo.").into(),
-                    );
+                    app.set_dc_message(format!("Se eliminará la plaza {k} del mes activo.").into());
                 }
             }
             app.set_dc_require_text(st.pending_delete_require_text.as_str().into());
