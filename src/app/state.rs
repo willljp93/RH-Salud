@@ -162,7 +162,7 @@ impl AppState {
                 scales = database.load_scales().unwrap_or_default();
                 schema_cols = database.load_schema_columns().unwrap_or_default();
                 catalogs = database
-                    .load_catalogs(CatalogKind::Estamento)
+                    .load_catalog(CatalogKind::Estamento)
                     .unwrap_or_default();
                 activity = database.load_activity(200).unwrap_or_default();
                 import_profiles = database.load_import_profiles().unwrap_or_default();
@@ -265,13 +265,13 @@ impl AppState {
 
     pub fn is_admin(&self) -> bool {
         self.current_user_account()
-            .map(|u| u.is_admin())
+            .map(|u| u.role == crate::core::Role::Admin)
             .unwrap_or(false)
     }
 
     pub fn can_export(&self) -> bool {
         self.current_user_account()
-            .map(|u| u.can_export())
+            .map(|u| crate::core::can_user_export(u))
             .unwrap_or(false)
     }
 }

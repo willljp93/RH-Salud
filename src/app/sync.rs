@@ -1,10 +1,12 @@
+use std::collections::HashSet;
+
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::state::AppState;
 use crate::app::tables::*;
 use crate::core::{
     age_sex_distribution, compare_snapshots, compute_dashboard_stats_with_schema, format_cents,
-    MonthSnapshot,
+    format_current_timestamp, MonthSnapshot,
 };
 use crate::AppWindow;
 
@@ -19,12 +21,11 @@ pub fn sync_all(app: &AppWindow, state: &AppState) {
         app.set_current_user_name(SharedString::from(&user.display_name));
         let role_label = match user.role {
             crate::core::Role::Admin => "Administrador",
-            crate::core::Role::Editor => "Editor",
             crate::core::Role::Reader => "Solo lectura",
         };
         app.set_current_role_label(SharedString::from(role_label));
-        app.set_is_admin(user.is_admin());
-        app.set_can_export(user.can_export());
+        app.set_is_admin(user.role == crate::core::Role::Admin);
+        app.set_can_export(user.can_export);
     } else {
         app.set_current_user_name(SharedString::default());
         app.set_current_role_label(SharedString::default());
@@ -54,56 +55,49 @@ pub fn sync_all(app: &AppWindow, state: &AppState) {
     app.set_months_list(ModelRc::new(VecModel::from(month_rows)));
 
     // 3. Dashboard analítico
-    let stats =
-        compute_dashboard_stats_with_schema(&state.workers, &state.audit, &state.schema_cols);
+    let stats = compute_dashboard_stats_with_schema(&state.workers, &state.schema_cols);
     app.set_kpi_plazas(SharedString::from(stats.total_plazas.to_string()));
     app.set_kpi_covered(SharedString::from(format!(
         "{} / {}",
         stats.covered_plazas, stats.vacant_plazas
     )));
-    app.set_kpi_women(SharedString::from(format!("{:.1} %", stats.women_pct)));
-    app.set_kpi_mission(SharedString::from(stats.mission_count.to_string()));
+    app.set_kpi_women(SharedString::from(stats.women_pct_label()));
+    app.set_kpi_mission(SharedString::from(stats.in_mission_count.to_string()));
     app.set_kpi_links(SharedString::from(format!(
         "{} / {}",
-        stats.plantilla_links, stats.contrato_links
+        stats.pluriempleo_count, stats.contrato_count
     )));
-    app.set_kpi_unique(SharedString::from(stats.unique_ci_count.to_string()));
+    app.set_kpi_unique(SharedString::from(stats.unique_persons.to_string()));
     app.set_kpi_payroll(SharedString::from(format_cents(stats.total_payroll_cents)));
-    app.set_kpi_alerts(SharedString::from(stats.active_errors_count.to_string()));
-    app.set_active_error_count(stats.active_errors_count as i32);
-    app.set_active_warning_count(stats.active_warnings_count as i32);
-    app.set_resolved_audit_count(stats.resolved_count as i32);
-    app.set_audit_error_badge(stats.active_errors_count as i32);
+    app.set_kpi_alerts(SharedString::from(stats.active_alerts().to_string()));
+    app.set_active_error_count(stats.active_errors as i32);
+    app.set_active_warning_count(stats.active_warnings as i32);
+    app.set_resolved_audit_count(
+        state.audit.iter().filter(|a| a.resolved).count() as i32
+    );
+    app.set_audit_error_badge(stats.active_errors as i32);
 
-    let est_labels: Vec<SharedString> = stats
-        .estamento_bars
+    let est_dist = crate::core::estamento_distribution(&state.workers);
+    let est_labels: Vec<SharedString> = est_dist
         .iter()
         .map(|b| SharedString::from(&b.label))
         .collect();
-    let est_covered: Vec<f32> = stats
-        .estamento_bars
-        .iter()
-        .map(|b| b.covered as f32)
-        .collect();
-    let est_vacant: Vec<f32> = stats
-        .estamento_bars
-        .iter()
-        .map(|b| b.vacant as f32)
-        .collect();
+    let est_covered: Vec<f32> = est_dist.iter().map(|b| b.covered as f32).collect();
+    let est_vacant: Vec<f32> = est_dist.iter().map(|b| b.vacant as f32).collect();
     app.set_est_labels(ModelRc::new(VecModel::from(est_labels)));
     app.set_est_covered(ModelRc::new(VecModel::from(est_covered)));
     app.set_est_vacant(ModelRc::new(VecModel::from(est_vacant)));
 
-    let group_labels: Vec<SharedString> = stats
-        .group_bars
+    let group_dist = crate::core::salary_group_distribution(&state.workers);
+    let group_labels: Vec<SharedString> = group_dist
         .iter()
         .map(|b| SharedString::from(&b.label))
         .collect();
-    let group_counts: Vec<f32> = stats.group_bars.iter().map(|b| b.ratio * 100.0).collect();
+    let group_counts: Vec<f32> = group_dist.iter().map(|b| b.ratio * 100.0).collect();
     app.set_group_labels(ModelRc::new(VecModel::from(group_labels)));
     app.set_group_counts(ModelRc::new(VecModel::from(group_counts)));
 
-    let age_dist = age_sex_distribution(&state.workers, 2026);
+    let age_dist = age_sex_distribution(&state.workers);
     let age_labels: Vec<SharedString> = age_dist
         .iter()
         .map(|a| SharedString::from(&a.bracket))
@@ -115,44 +109,40 @@ pub fn sync_all(app: &AppWindow, state: &AppState) {
     app.set_age_men(ModelRc::new(VecModel::from(age_men)));
 
     // 4. Plantilla / Nómina (Tabla propia potente)
+    let error_plazas: HashSet<&str> = state
+        .audit
+        .iter()
+        .filter(|a| a.severity == crate::core::audit::Severity::Error && !a.resolved && !a.ignored)
+        .map(|a| a.plaza.as_str())
+        .collect();
     let plantilla_items = build_plantilla_items(state);
     let total_payroll: i64 = state
         .workers
         .iter()
-        .filter(|w| state.filter.matches(w))
-        .map(|w| w.calculated_total_cents)
+        .filter(|w| state.filter.matches(w, &error_plazas))
+        .map(|w| w.total_cents_with_schema(&state.schema_cols))
         .sum();
     let filtered_count = state
         .workers
         .iter()
-        .filter(|w| state.filter.matches(w))
+        .filter(|w| state.filter.matches(w, &error_plazas))
         .count();
     app.set_filtered_workers_count(filtered_count as i32);
     app.set_filtered_total_sum(SharedString::from(format_cents(total_payroll)));
     app.set_selected_plazas_count(state.selected_plazas.len() as i32);
-    app.set_nomina_group_by(state.preferences.nomina_group_by);
-    app.set_cargo_display_mode(state.preferences.cargo_display_mode);
+    app.set_nomina_group_by(state.preferences.nomina_group_by.as_index());
+    app.set_cargo_display_mode(state.preferences.cargo_display_mode.as_index());
     app.set_plantilla_items(ModelRc::new(VecModel::from(plantilla_items)));
 
     // 5. Tablas Sencillas con Slint Kit KitDataTable
     // Tabla 1: Comparativo
-    let snap_base = MonthSnapshot {
-        period: state.comp_base_period.clone(),
-        label: state.comp_base_period.clone(),
-        closed: true,
-        workers: state
-            .db
-            .as_ref()
-            .and_then(|d| d.load_workers_for_period(&state.comp_base_period).ok())
-            .unwrap_or_default(),
-    };
-    let snap_target = MonthSnapshot {
-        period: state.comp_target_period.clone(),
-        label: state.comp_target_period.clone(),
-        closed: false,
-        workers: state.workers.clone(),
-    };
-    let comp_rows = compare_snapshots(&snap_base, &snap_target);
+    let base_workers = state
+        .db
+        .as_ref()
+        .and_then(|d| d.load_workers_for_period(&state.comp_base_period).ok())
+        .unwrap_or_default();
+    let comp_res = compare_snapshots(&base_workers, &state.workers);
+    let comp_rows = comp_res.0;
     let (comp_cols, comp_dt_rows) = build_comparison_table(state, &comp_rows);
     app.set_comp_columns(ModelRc::new(VecModel::from(comp_cols)));
     app.set_comp_rows(ModelRc::new(VecModel::from(comp_dt_rows)));

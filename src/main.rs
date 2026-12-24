@@ -9,6 +9,11 @@ use std::rc::Rc;
 
 slint::include_modules!();
 
+pub use slint_kit::{
+    ColumnCeiling, ColumnSizing, ColumnSourceMode, ColumnVisibility, ColumnWidth, DataAlignment,
+    DataSortDirection, TableColumn, TableColumnSource, TableRow,
+};
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let window = AppWindow::new()?;
     slint_kit::install(&window);

@@ -4,8 +4,7 @@ use slint::{ModelRc, SharedString, VecModel};
 
 use crate::app::state::AppState;
 use crate::core::{
-    format_cents, format_clock_hm, parse_cents, ComparisonRow, FixedSchemaField,
-    FIXED_EXCEL_COLUMNS,
+    format_cents, format_clock_hm, ComparisonRow, GroupByField, FIXED_EXCEL_COLUMNS,
 };
 
 pub fn make_column(
@@ -53,28 +52,38 @@ pub fn make_row(token: i32, cells: Vec<String>, selected: bool) -> crate::TableR
 // 0. Plantilla / Nómina (Filas agrupadas o planas)
 // ----------------------------------------------------------------------------
 pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
+    let error_plazas: HashSet<&str> = state
+        .audit
+        .iter()
+        .filter(|a| a.severity == crate::core::audit::Severity::Error && !a.resolved && !a.ignored)
+        .map(|a| a.plaza.as_str())
+        .collect();
+
     let mut filtered: Vec<&crate::core::WorkerRecord> = state
         .workers
         .iter()
-        .filter(|w| state.filter.matches(w))
+        .filter(|w| state.filter.matches(w, &error_plazas))
         .collect();
 
     // Ordenamiento
     filtered.sort_by(|a, b| {
         let ord = match state.sort_col {
             crate::core::SortColumn::Plaza => a.plaza.cmp(&b.plaza),
-            crate::core::SortColumn::FullName => a.full_name.cmp(&b.full_name),
+            crate::core::SortColumn::Name => a.full_name.cmp(&b.full_name),
             crate::core::SortColumn::Ci => a.ci.cmp(&b.ci),
             crate::core::SortColumn::Cargo => a.cargo.cmp(&b.cargo),
             crate::core::SortColumn::Estamento => a.estamento.cmp(&b.estamento),
             crate::core::SortColumn::Category => a.category.cmp(&b.category),
-            crate::core::SortColumn::SalaryGroup => a.salary_group.cmp(&b.salary_group),
+            crate::core::SortColumn::Group => a.salary_group.cmp(&b.salary_group),
             crate::core::SortColumn::Vinculo => a.vinculo.cmp(&b.vinculo),
-            crate::core::SortColumn::Basic => a.basic_salary_cents.cmp(&b.basic_salary_cents),
+            crate::core::SortColumn::Basic => a.basic_cents.cmp(&b.basic_cents),
             crate::core::SortColumn::Seniority => a.seniority_cents.cmp(&b.seniority_cents),
-            crate::core::SortColumn::Total => {
-                a.calculated_total_cents.cmp(&b.calculated_total_cents)
-            }
+            crate::core::SortColumn::Additionals => a
+                .additionals_total_cents()
+                .cmp(&b.additionals_total_cents()),
+            crate::core::SortColumn::Total => a
+                .total_cents_with_schema(&state.schema_cols)
+                .cmp(&b.total_cents_with_schema(&state.schema_cols)),
         };
         if state.sort_asc {
             ord
@@ -84,7 +93,7 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
     });
 
     let group_by = state.preferences.nomina_group_by;
-    if group_by == 0 {
+    if group_by == GroupByField::None {
         // Sin agrupar
         return filtered
             .into_iter()
@@ -93,7 +102,9 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
                 let has_error = state
                     .audit
                     .iter()
-                    .any(|a| a.plaza == w.plaza && a.is_error && !a.resolved && !a.ignored);
+                    .any(|a| a.plaza == w.plaza && a.severity == crate::core::audit::Severity::Error && !a.resolved && !a.ignored);
+                let total_c = w.total_cents_with_schema(&state.schema_cols);
+                let add_c = total_c - w.basic_cents - w.seniority_cents;
                 crate::PlantillaListRow {
                     is_group: false,
                     collapsed: false,
@@ -108,12 +119,10 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
                     category: SharedString::from(&w.category),
                     salary_group: SharedString::from(&w.salary_group),
                     vinculo: SharedString::from(&w.vinculo),
-                    basic_label: SharedString::from(format_cents(w.basic_salary_cents)),
+                    basic_label: SharedString::from(format_cents(w.basic_cents)),
                     seniority_label: SharedString::from(format_cents(w.seniority_cents)),
-                    additionals_label: SharedString::from(format_cents(
-                        w.calculated_total_cents - w.basic_salary_cents - w.seniority_cents,
-                    )),
-                    total_label: SharedString::from(format_cents(w.calculated_total_cents)),
+                    additionals_label: SharedString::from(format_cents(add_c)),
+                    total_label: SharedString::from(format_cents(total_c)),
                     vacant: w.vacant,
                     has_error,
                 }
@@ -124,19 +133,7 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
     // Agrupación por campo
     let mut groups: BTreeMap<String, Vec<&crate::core::WorkerRecord>> = BTreeMap::new();
     for w in filtered {
-        let key = match group_by {
-            1 => w.estamento.clone(),
-            2 => w.category.clone(),
-            3 => w.salary_group.clone(),
-            4 => w.cargo.clone(),
-            5 => w.vinculo.clone(),
-            _ => w.estamento.clone(),
-        };
-        let key_clean = if key.trim().is_empty() {
-            "Sin clasificar".to_string()
-        } else {
-            key
-        };
+        let key_clean = w.group_key(group_by);
         groups.entry(key_clean).or_default().push(w);
     }
 
@@ -144,7 +141,10 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
     for (group_title, workers) in groups {
         let collapsed = state.collapsed_groups.contains(&group_title);
         let count = workers.len();
-        let total_cents: i64 = workers.iter().map(|w| w.calculated_total_cents).sum();
+        let total_cents: i64 = workers
+            .iter()
+            .map(|w| w.total_cents_with_schema(&state.schema_cols))
+            .sum();
         let group_counts = format!("{count} plazas · {} CUP", format_cents(total_cents));
 
         out.push(crate::PlantillaListRow {
@@ -175,7 +175,9 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
                 let has_error = state
                     .audit
                     .iter()
-                    .any(|a| a.plaza == w.plaza && a.is_error && !a.resolved && !a.ignored);
+                    .any(|a| a.plaza == w.plaza && a.severity == crate::core::audit::Severity::Error && !a.resolved && !a.ignored);
+                let total_c = w.total_cents_with_schema(&state.schema_cols);
+                let add_c = total_c - w.basic_cents - w.seniority_cents;
                 out.push(crate::PlantillaListRow {
                     is_group: false,
                     collapsed: false,
@@ -190,12 +192,10 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
                     category: SharedString::from(&w.category),
                     salary_group: SharedString::from(&w.salary_group),
                     vinculo: SharedString::from(&w.vinculo),
-                    basic_label: SharedString::from(format_cents(w.basic_salary_cents)),
+                    basic_label: SharedString::from(format_cents(w.basic_cents)),
                     seniority_label: SharedString::from(format_cents(w.seniority_cents)),
-                    additionals_label: SharedString::from(format_cents(
-                        w.calculated_total_cents - w.basic_salary_cents - w.seniority_cents,
-                    )),
-                    total_label: SharedString::from(format_cents(w.calculated_total_cents)),
+                    additionals_label: SharedString::from(format_cents(add_c)),
+                    total_label: SharedString::from(format_cents(total_c)),
                     vacant: w.vacant,
                     has_error,
                 });
@@ -276,7 +276,7 @@ pub fn build_comparison_table(
         .enumerate()
         .map(|(idx, r)| {
             let selected = state.selected_comp.contains(&(idx as i32));
-            let delta_plazas = r.feb_count as i64 - r.jan_count as i64;
+            let delta_plazas = r.feb_covered as i64 - r.jan_covered as i64;
             let delta_sign = if delta_plazas > 0 { "+" } else { "" };
             let delta_str = format!("{delta_sign}{delta_plazas}");
             let delta_cents = r.feb_payroll_cents - r.jan_payroll_cents;
@@ -286,8 +286,8 @@ pub fn build_comparison_table(
                 idx as i32,
                 vec![
                     r.estamento.clone(),
-                    r.jan_count.to_string(),
-                    r.feb_count.to_string(),
+                    r.jan_covered.to_string(),
+                    r.feb_covered.to_string(),
                     delta_str,
                     format!("{} CUP", format_cents(r.jan_payroll_cents)),
                     format!("{} CUP", format_cents(r.feb_payroll_cents)),
@@ -376,7 +376,7 @@ pub fn build_scales_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<cra
                     format!("{} CUP", format_cents(s.seniority_cents)),
                     format!("{} CUP", format_cents(s.night_cents)),
                     format!("{} CUP", format_cents(s.extra_cents)),
-                    format!("{} CUP", format_cents(s.total_cents)),
+                    format!("{} CUP", format_cents(s.total_cents())),
                 ],
                 selected,
             )
@@ -426,7 +426,7 @@ pub fn build_activity_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<c
             make_row(
                 idx as i32,
                 vec![
-                    format_clock_hm(&a.timestamp),
+                    a.timestamp.clone(),
                     a.actor.clone(),
                     a.action.clone(),
                 ],
@@ -489,23 +489,22 @@ pub fn build_audit_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<crat
         .audit
         .iter()
         .filter(|a| match state.audit_filter {
-            1 => a.is_error && !a.resolved && !a.ignored,
-            2 => !a.is_error && !a.resolved && !a.ignored,
+            1 => a.severity == crate::core::audit::Severity::Error && !a.resolved && !a.ignored,
+            2 => a.severity == crate::core::audit::Severity::Warning && !a.resolved && !a.ignored,
             3 => a.resolved,
             4 => a.ignored,
             _ => true,
         })
         .map(|a| {
             let selected = state.selected_audit.contains(&a.id);
-            let sev_label = if a.is_error { "Error" } else { "Aviso" };
+            let is_err = a.severity == crate::core::audit::Severity::Error;
+            let sev_label = if is_err { "Error" } else { "Aviso" };
             let status_label = if a.resolved {
                 "Resuelta".to_string()
             } else if a.ignored {
                 "Ignorada".to_string()
-            } else if let Some(ref fix) = a.fix {
-                format!("Auto: {}", fix.label)
             } else {
-                "Revisión manual".to_string()
+                format!("Auto: {}", a.fix_label)
             };
 
             make_row(
@@ -580,7 +579,6 @@ pub fn build_users_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<crat
             let selected = state.selected_users.contains(&u.username);
             let role_str = match u.role {
                 crate::core::Role::Admin => "Administrador",
-                crate::core::Role::Editor => "Editor",
                 crate::core::Role::Reader => "Consulta",
             };
             make_row(
@@ -738,7 +736,7 @@ pub fn build_schema_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<cra
                     format!("{:?}", c.data_type),
                     if c.sum_in_total { "Sí" } else { "No" }.to_string(),
                     if c.visible { "Sí" } else { "No" }.to_string(),
-                    c.formula_expr.clone().unwrap_or_default(),
+                    c.formula_expr.clone(),
                 ],
                 selected,
             )
@@ -814,8 +812,8 @@ pub fn build_catalogs_table(state: &AppState) -> (Vec<crate::TableColumn>, Vec<c
                 vec![
                     c.code.clone(),
                     c.name.clone(),
-                    c.plaza_prefix.clone().unwrap_or_default(),
-                    c.match_aliases.join(", "),
+                    c.plaza_prefix.clone(),
+                    c.match_aliases.clone(),
                     if c.active { "Activo" } else { "Inactivo" }.to_string(),
                 ],
                 selected,

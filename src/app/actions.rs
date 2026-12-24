@@ -24,8 +24,8 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
                 2 => NavPage::Auditoria,
                 3 => NavPage::Comparativo,
                 4 => NavPage::Escalas,
-                5 => NavPage::ImportExport,
-                6 => NavPage::Admin,
+                5 => NavPage::ImportarExportar,
+                6 => NavPage::Usuarios,
                 7 => NavPage::Ajustes,
                 _ => NavPage::Dashboard,
             };
@@ -43,24 +43,31 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
             let u_str = username.as_str().trim();
             let p_str = password.as_str().trim();
 
-            if let Some((idx, must_change)) = authenticate(&s.users, u_str, p_str) {
+            if let Some(user) = authenticate(&s.users, u_str, p_str) {
+                let idx = s
+                    .users
+                    .iter()
+                    .position(|u| u.username == user.username)
+                    .unwrap_or(0);
                 s.current_user = Some(idx);
-                if must_change {
+                if user.must_change_password {
                     s.change_default_pass_modal_open = true;
                 }
                 if let Some(ref db) = s.db {
-                    let _ = db.log_activity(u_str, "Inicio de sesión exitoso");
+                    let _ = db.append_activity(
+                        &format_current_timestamp(),
+                        u_str,
+                        "Inicio de sesión exitoso",
+                    );
                 }
                 if let Some(ui) = handle.upgrade() {
                     ui.set_login_error(SharedString::default());
                     sync_all(&ui, &s);
                 }
-            } else {
-                if let Some(ui) = handle.upgrade() {
-                    ui.set_login_error(SharedString::from(
-                        "Usuario o contraseña incorrectos. Revisa las mayúsculas y minúsculas.",
-                    ));
-                }
+            } else if let Some(ui) = handle.upgrade() {
+                ui.set_login_error(SharedString::from(
+                    "Usuario o contraseña incorrectos. Revisa las mayúsculas y minúsculas.",
+                ));
             }
         });
     }
@@ -72,7 +79,11 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
             let mut s = st.borrow_mut();
             if let Some(u) = s.current_user_account().cloned() {
                 if let Some(ref db) = s.db {
-                    let _ = db.log_activity(&u.username, "Cierre de sesión");
+                    let _ = db.append_activity(
+                        &format_current_timestamp(),
+                        &u.username,
+                        "Cierre de sesión",
+                    );
                 }
             }
             s.current_user = None;
@@ -134,7 +145,9 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
             let recovery_hash = match hash_secret(&recovery_code) {
                 Ok(h) => h,
                 Err(e) => {
-                    ui.set_first_boot_error(SharedString::from(format!("Error código aux: {e}")));
+                    ui.set_first_boot_error(SharedString::from(format!(
+                        "Error código aux: {e}"
+                    )));
                     return;
                 }
             };
@@ -147,24 +160,28 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
                     d_val
                 },
                 password_hash: hash,
+                recovery_hash,
+                must_change_password: false,
                 role: Role::Admin,
                 can_export: true,
                 active: true,
-                must_change_password: false,
-                recovery_hash: Some(recovery_hash),
             };
 
+            s.users = vec![new_user];
             if let Some(ref db) = s.db {
-                if let Err(e) = db.save_user(&new_user) {
+                if let Err(e) = db.save_users(&s.users) {
                     ui.set_first_boot_error(SharedString::from(format!(
                         "Error guardando en BD: {e}"
                     )));
                     return;
                 }
-                let _ = db.log_activity(&u_val, "Creación de administrador inicial");
+                let _ = db.append_activity(
+                    &format_current_timestamp(),
+                    &u_val,
+                    "Creación de administrador inicial",
+                );
             }
 
-            s.users = vec![new_user];
             s.current_user = Some(0);
             s.is_first_boot = false;
             s.recovery_code_display = recovery_code;
@@ -264,14 +281,15 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
 
             s.users[user_idx].password_hash = new_hash;
             s.users[user_idx].must_change_password = false;
-            s.users[user_idx].recovery_hash = None; // Código de un solo uso
+            s.users[user_idx].recovery_hash = String::new(); // Código de un solo uso
 
             if let Some(ref db) = s.db {
-                if let Err(e) = db.save_user(&s.users[user_idx]) {
+                if let Err(e) = db.save_users(&s.users) {
                     ui.set_reset_error(SharedString::from(format!("Error guardando: {e}")));
                     return;
                 }
-                let _ = db.log_activity(
+                let _ = db.append_activity(
+                    &format_current_timestamp(),
                     &u_val,
                     "Restablecimiento de contraseña con código de recuperación",
                 );
@@ -329,11 +347,12 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
             s.users[u_idx].must_change_password = false;
 
             if let Some(ref db) = s.db {
-                if let Err(e) = db.save_user(&s.users[u_idx]) {
+                if let Err(e) = db.save_users(&s.users) {
                     ui.set_chg_error(SharedString::from(format!("Error guardando: {e}")));
                     return;
                 }
-                let _ = db.log_activity(
+                let _ = db.append_activity(
+                    &format_current_timestamp(),
                     &s.users[u_idx].username,
                     "Actualización de contraseña inicial",
                 );
@@ -470,7 +489,9 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
             let activate = ui.get_month_modal_activate();
 
             if p_target.len() < 7 || !p_target.contains('-') {
-                ui.set_month_modal_error(SharedString::from("Formato inválido. Debe ser YYYY-MM."));
+                ui.set_month_modal_error(SharedString::from(
+                    "Formato inválido. Debe ser YYYY-MM.",
+                ));
                 return;
             }
 
@@ -494,7 +515,9 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
                             s.active_period = m.period.clone();
                             s.active_month_label = m.label;
                             s.active_month_closed = m.closed;
-                            s.workers = db.load_workers_for_period(&m.period).unwrap_or_default();
+                            s.workers = db
+                                .load_workers_for_period(&m.period)
+                                .unwrap_or_default();
                             s.audit = db.load_audit_for_period(&m.period).unwrap_or_default();
                         }
                         s.month_modal_open = false;
@@ -544,7 +567,8 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
                         s.last_verified_backup_path = b.path.to_string_lossy().to_string();
                         s.last_verified_backup_time = format_current_timestamp();
                         if let Some(u) = s.current_user_account() {
-                            let _ = db.log_activity(
+                            let _ = db.append_activity(
+                                &format_current_timestamp(),
                                 &u.username,
                                 "Creación de respaldo íntegro verificado",
                             );
@@ -570,7 +594,6 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
             let k_str = kind.as_str().to_string();
             s.danger_action_kind = k_str.clone();
 
-            // Respaldo previo automático verificado antes de abrir confirmación
             if let Some(ref db) = s.db {
                 if let Ok(b) = db.backup_database_verified(&k_str) {
                     s.danger_backup_path = b.path.to_string_lossy().to_string();
@@ -869,7 +892,7 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
         let handle = app.as_weak();
         app.on_worker_search_changed(move |q| {
             let mut s = st.borrow_mut();
-            s.filter.search_query = q.as_str().to_string();
+            s.filter.query = q.as_str().to_string();
             if let Some(ui) = handle.upgrade() {
                 sync_all(&ui, &s);
             }
@@ -923,8 +946,8 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
             s.table_settings_target = target;
             s.table_settings_open = true;
             if let Some(ui) = handle.upgrade() {
-                ui.set_table_settings_group_by(s.preferences.nomina_group_by);
-                ui.set_table_settings_cargo_display(s.preferences.cargo_display_mode);
+                ui.set_table_settings_group_by(s.preferences.nomina_group_by.as_index());
+                ui.set_table_settings_cargo_display(s.preferences.cargo_display_mode.as_index());
                 sync_all(&ui, &s);
             }
         });
@@ -935,7 +958,7 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
         let handle = app.as_weak();
         app.on_table_settings_set_group_by(move |g| {
             let mut s = st.borrow_mut();
-            s.preferences.nomina_group_by = g;
+            s.preferences.nomina_group_by = GroupByField::from_index(g);
             if let Err(e) = save_preferences(&s.preferences) {
                 eprintln!("Error guardando preferencias de agrupación: {e}");
             }
@@ -950,7 +973,7 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
         let handle = app.as_weak();
         app.on_table_settings_set_cargo_display(move |c| {
             let mut s = st.borrow_mut();
-            s.preferences.cargo_display_mode = c;
+            s.preferences.cargo_display_mode = CargoDisplayMode::from_index(c);
             if let Err(e) = save_preferences(&s.preferences) {
                 eprintln!("Error guardando preferencias de cargo: {e}");
             }
@@ -979,8 +1002,9 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
         let st = state_rc.clone();
         app.on_set_theme_mode(move |mode| {
             let mut s = st.borrow_mut();
-            s.preferences.theme_mode = match mode {
+            s.preferences.theme = match mode {
                 1 => ThemeMode::Dark,
+                2 => ThemeMode::Auto,
                 _ => ThemeMode::Light,
             };
             let _ = save_preferences(&s.preferences);
@@ -1007,8 +1031,7 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
         let handle = app.as_weak();
         app.on_recalc_audit(move || {
             let mut s = st.borrow_mut();
-            s.audit =
-                rebuild_audit_items_with_errors(&s.workers, &s.scales, &s.schema_cols, &s.locale);
+            s.audit = rebuild_audit_items_with_errors(&s.workers, &s.audit, &[]);
             if let Some(ref db) = s.db {
                 let _ = db.save_audit_for_period(&s.active_period, &s.audit);
             }
@@ -1065,13 +1088,12 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
             s.catalog_kind = k;
             let kind = match k {
                 1 => CatalogKind::Categoria,
-                2 => CatalogKind::Grupo,
-                3 => CatalogKind::Cargo,
-                4 => CatalogKind::Vinculo,
+                2 => CatalogKind::Cargo,
+                3 => CatalogKind::Vinculo,
                 _ => CatalogKind::Estamento,
             };
             if let Some(ref db) = s.db {
-                s.catalogs = db.load_catalogs(kind).unwrap_or_default();
+                s.catalogs = db.load_catalog(kind).unwrap_or_default();
             }
             if let Some(ui) = handle.upgrade() {
                 sync_all(&ui, &s);
