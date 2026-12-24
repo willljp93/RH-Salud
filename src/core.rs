@@ -2217,7 +2217,10 @@ pub fn compute_widget_kpi(
     let is_money = widget.source_col.ends_with("_cents")
         || schema.iter().any(|c| {
             c.key == widget.source_col
-                && matches!(c.data_type, SchemaDataType::Money | SchemaDataType::Calculated)
+                && matches!(
+                    c.data_type,
+                    SchemaDataType::Money | SchemaDataType::Calculated
+                )
         });
     let value_for = |w: &WorkerRecord| -> i64 {
         if widget.source_col == "total_a_cobrar_cents" {
@@ -2282,7 +2285,10 @@ pub fn compute_widget_series(
     let is_money = widget.source_col.ends_with("_cents")
         || schema.iter().any(|c| {
             c.key == widget.source_col
-                && matches!(c.data_type, SchemaDataType::Money | SchemaDataType::Calculated)
+                && matches!(
+                    c.data_type,
+                    SchemaDataType::Money | SchemaDataType::Calculated
+                )
         });
     let mut labels = Vec::with_capacity(buckets.len());
     let mut values = Vec::with_capacity(buckets.len());
@@ -6048,7 +6054,9 @@ fn parse_real_layout_rows(
                 continue;
             }
             // Ignora filas puramente numéricas o títulos de sección sin persona/salario.
-            let only_digits = a.chars().all(|ch| ch.is_ascii_digit() || ch.is_whitespace());
+            let only_digits = a
+                .chars()
+                .all(|ch| ch.is_ascii_digit() || ch.is_whitespace());
             if only_digits {
                 continue;
             }
