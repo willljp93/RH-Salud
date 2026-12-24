@@ -145,9 +145,7 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
             let recovery_hash = match hash_secret(&recovery_code) {
                 Ok(h) => h,
                 Err(e) => {
-                    ui.set_first_boot_error(SharedString::from(format!(
-                        "Error código aux: {e}"
-                    )));
+                    ui.set_first_boot_error(SharedString::from(format!("Error código aux: {e}")));
                     return;
                 }
             };
@@ -489,9 +487,7 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
             let activate = ui.get_month_modal_activate();
 
             if p_target.len() < 7 || !p_target.contains('-') {
-                ui.set_month_modal_error(SharedString::from(
-                    "Formato inválido. Debe ser YYYY-MM.",
-                ));
+                ui.set_month_modal_error(SharedString::from("Formato inválido. Debe ser YYYY-MM."));
                 return;
             }
 
@@ -515,9 +511,7 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
                             s.active_period = m.period.clone();
                             s.active_month_label = m.label;
                             s.active_month_closed = m.closed;
-                            s.workers = db
-                                .load_workers_for_period(&m.period)
-                                .unwrap_or_default();
+                            s.workers = db.load_workers_for_period(&m.period).unwrap_or_default();
                             s.audit = db.load_audit_for_period(&m.period).unwrap_or_default();
                         }
                         s.month_modal_open = false;

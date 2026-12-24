@@ -72,9 +72,7 @@ pub fn sync_all(app: &AppWindow, state: &AppState) {
     app.set_kpi_alerts(SharedString::from(stats.active_alerts().to_string()));
     app.set_active_error_count(stats.active_errors as i32);
     app.set_active_warning_count(stats.active_warnings as i32);
-    app.set_resolved_audit_count(
-        state.audit.iter().filter(|a| a.resolved).count() as i32
-    );
+    app.set_resolved_audit_count(state.audit.iter().filter(|a| a.resolved).count() as i32);
     app.set_audit_error_badge(stats.active_errors as i32);
 
     let est_dist = crate::core::estamento_distribution(&state.workers);
