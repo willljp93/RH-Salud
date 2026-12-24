@@ -1851,9 +1851,17 @@ pub fn infer_period_from_sheet_name(name: &str) -> (String, String, bool) {
         .split(|c: char| !c.is_ascii_digit())
         .find(|t| t.len() == 4 && t.starts_with("20"));
     if let Some(y) = year {
-        (format!("{y}-{month_num}"), format!("{month_lbl} {y}"), false)
+        (
+            format!("{y}-{month_num}"),
+            format!("{month_lbl} {y}"),
+            false,
+        )
     } else {
-        (format!("2026-{month_num}"), format!("{month_lbl} 2026"), true)
+        (
+            format!("2026-{month_num}"),
+            format!("{month_lbl} 2026"),
+            true,
+        )
     }
 }
 
@@ -5402,7 +5410,10 @@ fn looks_like_real_a_aa_layout(rows: &[Vec<String>]) -> bool {
         .iter()
         .skip(2)
         .take(25)
-        .any(|r| r.first().is_some_and(|a| match_real_estamento_separator(a).is_some()));
+        .any(|r| {
+            r.first()
+                .is_some_and(|a| match_real_estamento_separator(a).is_some())
+        });
     (has_cat_b && has_ci_d) || (has_sep && rows.iter().any(|r| r.len() >= 20))
 }
 
@@ -5413,7 +5424,9 @@ fn parse_real_layout_rows(rows: &[Vec<String>], period: &str) -> Vec<WorkerRecor
     let mut parsed = Vec::new();
 
     let cell = |row: &[String], idx: usize| -> String {
-        row.get(idx).map(|s| s.trim().to_string()).unwrap_or_default()
+        row.get(idx)
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
     };
     let money = |row: &[String], idx: usize| -> i64 { parse_cents(&cell(row, idx)).unwrap_or(0) };
 
@@ -5613,7 +5626,13 @@ fn summarize_sheet_preview(
         audit_diff_count,
         workers,
     };
-    (info, header_row, matched_fields, matched_header_names, detected)
+    (
+        info,
+        header_row,
+        matched_fields,
+        matched_header_names,
+        detected,
+    )
 }
 
 pub fn inspect_import_file(path: &Path) -> Result<ImportFileSummary, String> {
@@ -5639,8 +5658,8 @@ pub fn inspect_import_file(path: &Path) -> Result<ImportFileSummary, String> {
     let mut detected_columns = 0usize;
 
     if is_binary_excel {
-        let mut wb = open_workbook_auto(path)
-            .map_err(|e| format!("No se pudo abrir el libro Excel: {e}"))?;
+        let mut wb =
+            open_workbook_auto(path).map_err(|e| format!("No se pudo abrir el libro Excel: {e}"))?;
         let names = wb.sheet_names().to_vec();
         if names.is_empty() {
             return Err("El archivo Excel no contiene hojas.".to_string());

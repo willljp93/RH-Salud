@@ -125,7 +125,10 @@ impl AppState {
         let sort_col = SortColumn::from_index(prefs.nomina_sort_col);
         let sort_asc = prefs.nomina_sort_asc;
         let system_accent = core::read_system_accent_rgb();
-        let init_msg = format!("Base SQLite lista: {} plazas en {ACTIVE_MONTH}.", workers.len());
+        let init_msg = format!(
+            "Base SQLite lista: {} plazas en {ACTIVE_MONTH}.",
+            workers.len()
+        );
         let comp_msg =
             format!("Histórico cerrado disponible: {OLDER_MONTH}, {PREV_MONTH} y {ACTIVE_MONTH}.");
         let activity = db
@@ -1351,7 +1354,14 @@ fn sync_table_settings(ui: &AppWindow, state: &AppState) {
                 .collect()
         }
         7 => {
-            let names = ["Orden", "Nombre", "Tipo", "Origen Excel", "Visible", "Suma total"];
+            let names = [
+                "Orden",
+                "Nombre",
+                "Tipo",
+                "Origen Excel",
+                "Visible",
+                "Suma total",
+            ];
             names
                 .iter()
                 .enumerate()
@@ -2712,9 +2722,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let open_cnt = next.iter().filter(|a| a.is_open()).count();
             st.audit = next;
             st.persist_workers_and_audit();
-            st.log_activity(format!(
-                "Auditoría recalculada: {open_cnt} alerta(s) activa(s)."
-            ));
+            st.log_activity(format!("Auditoría recalculada: {open_cnt} alerta(s) activa(s)."));
             sync_dashboard(&app, &st);
             sync_workers(&app, &st);
             sync_audit(&app, &st);
@@ -3981,9 +3989,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                     st.pending_delete_kind = "worker".to_string();
                     st.pending_delete_key = k.clone();
                     app.set_dc_title("Eliminar plaza".into());
-                    app.set_dc_message(
-                        format!("Se eliminará la plaza {k} del mes activo.").into(),
-                    );
+                    app.set_dc_message(format!("Se eliminará la plaza {k} del mes activo.").into());
                 }
             }
             app.set_dc_require_text(st.pending_delete_require_text.as_str().into());
@@ -4087,8 +4093,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 }
                 "bulk_users" => {
                     let sel = std::mem::take(&mut st.selected_users);
-                    st.users
-                        .retain(|u| u.username == "admin" || !sel.contains(&u.username));
+                    st.users.retain(|u| u.username == "admin" || !sel.contains(&u.username));
                     st.persist_users();
                     st.log_activity("Usuarios seleccionados eliminados.");
                     show_toast(&app, &timer, "Usuarios actualizados.", 4);
@@ -4167,7 +4172,12 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             if !st.is_admin() {
                 return;
             }
-            let Some(col) = st.schema_cols.iter().find(|c| c.key == key.as_str()).cloned() else {
+            let Some(col) = st
+                .schema_cols
+                .iter()
+                .find(|c| c.key == key.as_str())
+                .cloned()
+            else {
                 return;
             };
             st.editing_schema_key = Some(col.key.clone());
@@ -4356,7 +4366,12 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             if !st.is_admin() {
                 return;
             }
-            let Some(w) = st.dashboard_widgets.iter().find(|w| w.id as i32 == id).cloned() else {
+            let Some(w) = st
+                .dashboard_widgets
+                .iter()
+                .find(|w| w.id as i32 == id)
+                .cloned()
+            else {
                 return;
             };
             st.editing_widget_id = Some(w.id);
@@ -4455,11 +4470,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
             st.dashboard_widgets.sort_by_key(|w| (w.sort_order, w.id));
-            if let Some(idx) = st
-                .dashboard_widgets
-                .iter()
-                .position(|w| w.id as i32 == id)
-            {
+            if let Some(idx) = st.dashboard_widgets.iter().position(|w| w.id as i32 == id) {
                 let target = if dir < 0 {
                     idx.saturating_sub(1)
                 } else {
