@@ -2722,7 +2722,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
             let open_cnt = next.iter().filter(|a| a.is_open()).count();
             st.audit = next;
             st.persist_workers_and_audit();
-            st.log_activity(format!("Auditoría recalculada: {open_cnt} alerta(s) activa(s)."));
+            st.log_activity(format!(
+                "Auditoría recalculada: {open_cnt} alerta(s) activa(s)."
+            ));
             sync_dashboard(&app, &st);
             sync_workers(&app, &st);
             sync_audit(&app, &st);
@@ -3989,7 +3991,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                     st.pending_delete_kind = "worker".to_string();
                     st.pending_delete_key = k.clone();
                     app.set_dc_title("Eliminar plaza".into());
-                    app.set_dc_message(format!("Se eliminará la plaza {k} del mes activo.").into());
+                    app.set_dc_message(
+                        format!("Se eliminará la plaza {k} del mes activo.").into(),
+                    );
                 }
             }
             app.set_dc_require_text(st.pending_delete_require_text.as_str().into());
@@ -4093,7 +4097,8 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 }
                 "bulk_users" => {
                     let sel = std::mem::take(&mut st.selected_users);
-                    st.users.retain(|u| u.username == "admin" || !sel.contains(&u.username));
+                    st.users
+                        .retain(|u| u.username == "admin" || !sel.contains(&u.username));
                     st.persist_users();
                     st.log_activity("Usuarios seleccionados eliminados.");
                     show_toast(&app, &timer, "Usuarios actualizados.", 4);

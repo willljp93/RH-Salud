@@ -259,7 +259,8 @@ impl Database {
             )
             .map_err(|e| format!("Error guardando columna {}: {e}", col.key))?;
         }
-        tx.commit().map_err(|e| format!("Error confirmando esquema: {e}"))
+        tx.commit()
+            .map_err(|e| format!("Error confirmando esquema: {e}"))
     }
 
     pub fn load_schema_columns(&self) -> Result<Vec<SchemaColumnDef>, String> {
@@ -395,7 +396,8 @@ impl Database {
                 }
             }
         }
-        tx.commit().map_err(|e| format!("Error confirmando mes {period}: {e}"))
+        tx.commit()
+            .map_err(|e| format!("Error confirmando mes {period}: {e}"))
     }
 
     pub fn load_workers_for_period(&self, period: &str) -> Result<Vec<WorkerRecord>, String> {
@@ -511,7 +513,8 @@ impl Database {
             )
             .map_err(|e| format!("Error guardando widget: {e}"))?;
         }
-        tx.commit().map_err(|e| format!("Error confirmando widgets: {e}"))
+        tx.commit()
+            .map_err(|e| format!("Error confirmando widgets: {e}"))
     }
 
     pub fn load_dashboard_widgets(&self) -> Result<Vec<DashboardWidget>, String> {
@@ -567,7 +570,8 @@ impl Database {
             )
             .map_err(|e| format!("Error guardando escala: {e}"))?;
         }
-        tx.commit().map_err(|e| format!("Error confirmando escalas: {e}"))
+        tx.commit()
+            .map_err(|e| format!("Error confirmando escalas: {e}"))
     }
 
     pub fn load_scales(&self) -> Result<Vec<ScaleRow>, String> {
@@ -624,7 +628,8 @@ impl Database {
             )
             .map_err(|e| format!("Error guardando usuario: {e}"))?;
         }
-        tx.commit().map_err(|e| format!("Error confirmando usuarios: {e}"))
+        tx.commit()
+            .map_err(|e| format!("Error confirmando usuarios: {e}"))
     }
 
     pub fn load_users(&self) -> Result<Vec<UserAccount>, String> {
@@ -705,7 +710,8 @@ impl Database {
             )
             .map_err(|e| format!("Error guardando auditoría: {e}"))?;
         }
-        tx.commit().map_err(|e| format!("Error confirmando auditoría: {e}"))
+        tx.commit()
+            .map_err(|e| format!("Error confirmando auditoría: {e}"))
     }
 
     pub fn load_audit(&self) -> Result<Vec<AuditItem>, String> {
@@ -813,7 +819,9 @@ impl Database {
     pub fn load_prefs_kv(&self) -> Option<Preferences> {
         let conf: Option<String> = self
             .conn
-            .query_row("SELECT v FROM app_kv WHERE k = 'prefs_conf'", [], |r| r.get(0))
+            .query_row("SELECT v FROM app_kv WHERE k = 'prefs_conf'", [], |r| {
+                r.get(0)
+            })
             .optional()
             .ok()
             .flatten();
