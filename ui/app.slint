@@ -181,7 +181,25 @@ export struct SchemaColRow {
     excel_source: string,
     is_provisional: bool,
     is_system: bool,
+    is_locked: bool,
+    required: bool,
+    is_unique: bool,
+    formula_expr: string,
+    catalog_key: string,
+    exportable: bool,
     selected: bool,
+}
+
+export struct CatalogRow {
+    id: int,
+    code: string,
+    name: string,
+    plaza_prefix: string,
+    match_aliases: string,
+    sort_order: int,
+    active: bool,
+    note: string,
+    is_system: bool,
 }
 
 export struct DashboardKpiRow {
@@ -226,6 +244,7 @@ export struct ImportSheetRow {
     vacant_count: int,
     total_label: string,
     diff_count: int,
+    separator_summary: string,
 }
 
 export struct PlantillaListRow {
@@ -628,6 +647,12 @@ component Icon inherits Rectangle {
         viewbox-width: 24; viewbox-height: 24;
         fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
         commands: "M3 3v18h18M7 15l4-4 3 3 5-6";
+    }
+    if name == "bookmark": Path {
+        width: 100%; height: 100%;
+        viewbox-width: 24; viewbox-height: 24;
+        fill: transparent; stroke: root.tint; stroke-width: root.stroke-w;
+        commands: "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z";
     }
 }
 
@@ -2033,6 +2058,8 @@ export component AppWindow inherits Window {
     in-out property <int> active-page: 0;
 
     in-out property <string> build-label: "RH Salud v0.1.0";
+    in-out property <string> data-origin-label: "Datos de demostración locales en tu equipo.";
+    in-out property <string> import-separator-note: "";
     in-out property <string> active-month: "Febrero 2026";
     in-out property <string> prev-month: "Enero 2026";
     in-out property <string> current-user-name: "";
@@ -2162,7 +2189,38 @@ export component AppWindow inherits Window {
     in-out property <string> sc-excel-source: "";
     in-out property <bool> sc-visible: true;
     in-out property <bool> sc-sum-in-total: true;
+    in-out property <bool> sc-required: false;
+    in-out property <bool> sc-unique: false;
+    in-out property <string> sc-default-value: "";
+    in-out property <string> sc-catalog-key: "";
+    in-out property <string> sc-formula: "";
+    in-out property <string> sc-format-hint: "";
+    in-out property <string> sc-width: "120";
+    in-out property <string> sc-editable-role: "admin";
+    in-out property <bool> sc-exportable: true;
+    in-out property <bool> sc-is-locked: false;
     in-out property <string> sc-error: "";
+
+    // Catálogos maestros (Administración / Datos)
+    in-out property <int> catalog-kind: 0;
+    in-out property <string> catalog-search: "";
+    in-out property <[CatalogRow]> catalog-rows: [];
+    in-out property <bool> catalog-modal-open: false;
+    in-out property <bool> cm-is-new: false;
+    in-out property <int> cm-id: 0;
+    in-out property <string> cm-code: "";
+    in-out property <string> cm-name: "";
+    in-out property <string> cm-prefix: "";
+    in-out property <string> cm-aliases: "";
+    in-out property <string> cm-note: "";
+    in-out property <bool> cm-active: true;
+    in-out property <string> cm-error: "";
+
+    // Selector desplegable buscable en formulario de plaza
+    in-out property <string> wm-picker-kind: "";
+    in-out property <string> wm-picker-search: "";
+    in-out property <[string]> wm-picker-options: [];
+    in-out property <bool> wm-picker-can-create: false;
 
     // Modal bloque configurable de dashboard
     in-out property <bool> widget-modal-open: false;
@@ -2422,6 +2480,20 @@ export component AppWindow inherits Window {
     callback toggle-import-sheet(int);
     callback set-all-import-sheets(bool);
     callback set-import-year(string);
+    callback set-catalog-kind(int);
+    callback catalog-search-changed(string);
+    callback open-new-catalog-entry();
+    callback open-edit-catalog-entry(int);
+    callback cancel-catalog-modal();
+    callback save-catalog-modal();
+    callback toggle-catalog-active(int, bool);
+    callback delete-catalog-entry(int);
+    callback copy-catalog-entry(int);
+    callback open-wm-picker(string);
+    callback wm-picker-search-changed(string);
+    callback select-wm-picker-option(string);
+    callback create-wm-picker-option(string);
+    callback wm-money-edited();
 
     public function focus-shortcuts() {
         key-scope.focus();
@@ -4100,7 +4172,7 @@ export component AppWindow inherits Window {
                                                 wrap: word-wrap;
                                             }
                                             Text {
-                                                text: root.build-label + " · Datos ficticios locales en tu equipo.";
+                                                text: root.build-label + " · " + root.data-origin-label;
                                                 font-size: Theme.font-xs;
                                                 color: Theme.text-subtle;
                                                 wrap: word-wrap;
@@ -4869,13 +4941,14 @@ export component AppWindow inherits Window {
                     if !root.is-narrow: HorizontalLayout {
                         spacing: 12px;
                         VerticalLayout {
-                            horizontal-stretch: 2;
+                            horizontal-stretch: 3;
                             spacing: 4px;
                             Text { text: "DATOS"; font-size: 10px; font-weight: 700; color: Theme.text-subtle; }
                             HorizontalLayout {
                                 spacing: 6px;
                                 AdminGroupTab { icon-name: "layers"; title: "Escalas IV–XXV"; description: "Tarifas salariales"; active: root.admin-tab == 0; clicked => { root.set-admin-tab(0); } }
                                 AdminGroupTab { icon-name: "table"; title: "Esquema fijo"; description: "Columnas y reglas"; active: root.admin-tab == 1; clicked => { root.set-admin-tab(1); } }
+                                AdminGroupTab { icon-name: "bookmark"; title: "Catálogos"; description: "Tablas maestras"; active: root.admin-tab == 5; clicked => { root.set-admin-tab(5); } }
                             }
                         }
                         Rectangle { width: 1px; background: Theme.border-strong; }
@@ -4897,8 +4970,9 @@ export component AppWindow inherits Window {
                         Text { text: "DATOS"; font-size: 10px; font-weight: 700; color: Theme.text-subtle; }
                         HorizontalLayout {
                             spacing: 6px;
-                            AdminGroupTab { icon-name: "layers"; title: "Escalas IV–XXV"; description: ""; active: root.admin-tab == 0; clicked => { root.set-admin-tab(0); } }
-                            AdminGroupTab { icon-name: "table"; title: "Esquema fijo"; description: ""; active: root.admin-tab == 1; clicked => { root.set-admin-tab(1); } }
+                            AdminGroupTab { icon-name: "layers"; title: "Escalas"; description: ""; active: root.admin-tab == 0; clicked => { root.set-admin-tab(0); } }
+                            AdminGroupTab { icon-name: "table"; title: "Esquema"; description: ""; active: root.admin-tab == 1; clicked => { root.set-admin-tab(1); } }
+                            AdminGroupTab { icon-name: "bookmark"; title: "Catálogos"; description: ""; active: root.admin-tab == 5; clicked => { root.set-admin-tab(5); } }
                         }
                         Text { text: "APLICACIÓN"; font-size: 10px; font-weight: 700; color: Theme.text-subtle; }
                         HorizontalLayout {
@@ -5060,9 +5134,11 @@ export component AppWindow inherits Window {
                                                         HorizontalLayout {
                                                             spacing: 4px;
                                                             Text { text: col.display_name; font-size: Theme.font-sm; font-weight: 600; color: Theme.text; overflow: elide; vertical-alignment: center; }
+                                                            if col.is_locked: Badge { text: "Candado"; bg: Theme.surface-alt; fg: Theme.text-muted; bd: Theme.border-strong; }
                                                             if col.is_provisional: Badge { text: "Editable"; bg: Theme.warn-bg; fg: Theme.warn; bd: Theme.warn-border; }
+                                                            if col.required: Badge { text: "Req."; bg: Theme.info-bg; fg: Theme.info; bd: Theme.info-border; }
                                                         }
-                                                        Text { text: col.note != "" ? col.note : col.key; font-size: 10px; color: Theme.text-subtle; overflow: elide; }
+                                                        Text { text: col.note != "" ? col.note : (col.formula_expr != "" ? ("Fórmula: " + col.formula_expr) : col.key); font-size: 10px; color: Theme.text-subtle; overflow: elide; }
                                                     }
                                                 }
                                                 Rectangle { width: root.schema-widths[2] * 1px; clip: true; HorizontalLayout { padding-left: 4px; padding-right: 4px; alignment: root.schema-align[2] == 1 ? center : (root.schema-align[2] == 2 ? end : start); VerticalLayout { alignment: center; Badge { text: col.data_type_label; bg: Theme.info-bg; fg: Theme.info; bd: Theme.info-border; } } } }
@@ -5075,7 +5151,88 @@ export component AppWindow inherits Window {
                                                     VerticalLayout { alignment: center; IconBtn { icon-name: "arrow-down"; label: "Bajar"; clicked => { root.move-schema-col(col.key, 1); } } }
                                                     VerticalLayout { alignment: center; IconBtn { icon-name: "edit"; label: "Editar columna"; clicked => { root.open-edit-schema-col(col.key); } } }
                                                     VerticalLayout { alignment: center; IconBtn { icon-name: "copy"; label: "Copiar"; clicked => { root.copy-row-action(7, col.key); } } }
-                                                    if !col.is_system: VerticalLayout { alignment: center; IconBtn { icon-name: "trash"; label: "Eliminar columna"; clicked => { root.request-delete-row(7, col.key); } } }
+                                                    if col.is_locked: VerticalLayout { alignment: center; IconBtn { icon-name: "lock"; label: "Columna crítica protegida"; clicked => { root.request-delete-row(7, col.key); } } }
+                                                    if !col.is_locked: VerticalLayout { alignment: center; IconBtn { icon-name: "trash"; label: "Eliminar columna"; clicked => { root.request-delete-row(7, col.key); } } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // TAB 5 (Datos): Catálogos maestros (Estamentos, Categorías, Vínculos, Cargos)
+                    if root.admin-tab == 5: VerticalLayout {
+                        vertical-stretch: 1;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            ActionBtn { small: true; label: "Estamentos"; active: root.catalog-kind == 0; clicked => { root.set-catalog-kind(0); } }
+                            ActionBtn { small: true; label: "Categorías"; active: root.catalog-kind == 1; clicked => { root.set-catalog-kind(1); } }
+                            ActionBtn { small: true; label: "Vínculos"; active: root.catalog-kind == 2; clicked => { root.set-catalog-kind(2); } }
+                            ActionBtn { small: true; label: "Cargos"; active: root.catalog-kind == 3; clicked => { root.set-catalog-kind(3); } }
+                            Rectangle { horizontal-stretch: 1; }
+                            LineEdit { min-width: 140px; max-width: 240px; height: 30px; text: root.catalog-search; placeholder-text: "Buscar opción..."; edited(val) => { root.catalog-search-changed(val); } }
+                            ActionBtn { small: true; primary: true; icon-name: "plus"; label: "Nueva opción"; clicked => { root.open-new-catalog-entry(); } }
+                        }
+
+                        Text {
+                            text: "Cada plaza guarda el ID del catálogo y su etiqueta histórica: renombrar una opción nunca altera los meses cerrados. Grupo salarial se edita en Escalas IV–XXV.";
+                            font-size: Theme.font-xs;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+
+                        Card {
+                            vertical-stretch: 1;
+                            clip: true;
+                            VerticalLayout {
+                                spacing: 0px;
+                                vertical-stretch: 1;
+                                Rectangle {
+                                    height: 36px;
+                                    background: Theme.surface-alt;
+                                    HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px; spacing: 8px;
+                                        Text { width: 76px; text: "Código"; font-size: Theme.font-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { horizontal-stretch: 2; text: "Nombre visible"; font-size: Theme.font-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        if root.catalog-kind == 0: Text { width: 70px; text: "Prefijo"; font-size: Theme.font-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; horizontal-alignment: center; }
+                                        Text { horizontal-stretch: 1; text: root.catalog-kind == 0 ? "Alias Excel" : "Nota"; font-size: Theme.font-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { width: 74px; text: "Activo"; font-size: Theme.font-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; horizontal-alignment: center; }
+                                        Rectangle { width: 112px; }
+                                    }
+                                }
+                                Rectangle { height: 1px; background: Theme.border; }
+                                ScrollView {
+                                    vertical-stretch: 1;
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        spacing: 0px;
+                                        alignment: start;
+                                        for item in root.catalog-rows: Rectangle {
+                                            height: 40px;
+                                            Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; opacity: 0.55; }
+                                            HorizontalLayout {
+                                                padding-left: 10px; padding-right: 10px; spacing: 8px;
+                                                Text { width: 76px; text: item.code; font-size: Theme.font-xs; font-weight: 700; color: Theme.accent; vertical-alignment: center; overflow: elide; }
+                                                HorizontalLayout {
+                                                    horizontal-stretch: 2; spacing: 6px;
+                                                    Text { text: item.name; font-size: Theme.font-sm; font-weight: 600; color: item.active ? Theme.text : Theme.text-subtle; vertical-alignment: center; overflow: elide; }
+                                                    if item.is_system: VerticalLayout { alignment: center; Badge { text: "Base"; bg: Theme.surface-alt; fg: Theme.text-muted; bd: Theme.border; } }
+                                                }
+                                                if root.catalog-kind == 0: Text { width: 70px; text: item.plaza_prefix; font-size: Theme.font-xs; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; horizontal-alignment: center; }
+                                                Text { horizontal-stretch: 1; text: root.catalog-kind == 0 ? item.match_aliases : item.note; font-size: Theme.font-xs; color: Theme.text-subtle; vertical-alignment: center; overflow: elide; }
+                                                HorizontalLayout {
+                                                    width: 74px; alignment: center;
+                                                    VerticalLayout { alignment: center; ToggleSwitch { label: ""; checked: item.active; toggled(v) => { root.toggle-catalog-active(item.id, v); } } }
+                                                }
+                                                HorizontalLayout {
+                                                    width: 112px; spacing: 2px; alignment: end;
+                                                    VerticalLayout { alignment: center; IconBtn { icon-name: "edit"; label: "Editar"; clicked => { root.open-edit-catalog-entry(item.id); } } }
+                                                    VerticalLayout { alignment: center; IconBtn { icon-name: "copy"; label: "Copiar"; clicked => { root.copy-catalog-entry(item.id); } } }
+                                                    if !item.is_system: VerticalLayout { alignment: center; IconBtn { icon-name: "trash"; label: "Eliminar"; clicked => { root.delete-catalog-entry(item.id); } } }
                                                 }
                                             }
                                         }
@@ -5490,8 +5647,8 @@ export component AppWindow inherits Window {
             Card {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                width: Math.min(580px, parent.width - 28px);
-                height: Math.min(560px, parent.height - 28px);
+                width: root.is-narrow ? parent.width - 24px : Math.min(820px, parent.width - 28px);
+                height: Math.min(640px, parent.height - 28px);
                 background: Theme.dialog-bg;
                 clip: true;
                 TouchArea {
@@ -5502,8 +5659,15 @@ export component AppWindow inherits Window {
                     padding: 14px;
                     spacing: 8px;
 
+                    // Encabezado fijo
                     HorizontalLayout {
-                        Text { text: root.wm-title; font-size: Theme.font-title; font-weight: 700; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 1px;
+                            Text { text: root.wm-title; font-size: Theme.font-title; font-weight: 700; color: Theme.text; overflow: elide; }
+                            Text { text: root.worker-modal-readonly ? "Vista detallada de solo lectura" : "Campos de catálogo buscables, validación en vivo y total automático."; font-size: Theme.font-xs; color: Theme.text-muted; overflow: elide; }
+                        }
                         IconBtn { icon-name: "close"; label: "Cerrar"; clicked => { root.cancel-worker-modal(); } }
                     }
 
@@ -5554,233 +5718,220 @@ export component AppWindow inherits Window {
                                     Text { horizontal-stretch: 1; text: fld.v; font-size: Theme.font-sm; color: Theme.text; vertical-alignment: center; wrap: word-wrap; }
                                 }
                             }
-
-                            Rectangle {
-                                height: 36px;
-                                border-radius: 7px;
-                                background: Theme.ok-bg;
-                                border-width: 1px;
-                                border-color: Theme.ok-border;
-                                HorizontalLayout {
-                                    padding-left: 10px; padding-right: 10px;
-                                    Text { text: "Total a cobrar"; font-size: Theme.font-sm; font-weight: 700; color: Theme.ok; vertical-alignment: center; horizontal-stretch: 1; }
-                                    Text { text: root.wm-total-preview + " CUP"; font-size: Theme.font-sub; font-weight: 700; color: Theme.ok; vertical-alignment: center; }
-                                }
-                            }
                         }
                     }
 
+                    // Cuerpo desplazable responsivo por tipo de dato
                     if !root.worker-modal-readonly: ScrollView {
                         vertical-stretch: 1;
                         horizontal-stretch: 1;
                         VerticalLayout {
-                            spacing: 8px;
-                            padding-right: 6px;
+                            spacing: 9px;
+                            padding-right: 8px;
+                            alignment: start;
 
-                            Text { text: "Datos de plaza e identidad (esquema fijo)"; font-size: Theme.font-xs; font-weight: 700; color: Theme.accent; }
+                            Text { text: "Identidad y clasificación (catálogos editables)"; font-size: Theme.font-xs; font-weight: 700; color: Theme.accent; }
 
+                            // Fila 1: Plaza (corta), Nombre (ancha), CI 11 (compacto)
                             HorizontalLayout {
                                 spacing: 8px;
                                 VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
+                                    width: root.is-narrow ? 92px : 108px;
                                     spacing: 3px;
                                     Text { text: "Plaza"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 32px; text <=> root.wm-plaza; read-only: root.worker-modal-readonly || root.worker-modal-editing; }
+                                    LineEdit { min-width: 0px; height: 32px; text <=> root.wm-plaza; read-only: root.worker-modal-editing; placeholder-text: "M-001"; }
                                 }
-                                VerticalLayout {
-                                    horizontal-stretch: 2;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Nombre y apellidos"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 32px; text <=> root.wm-name; read-only: root.worker-modal-readonly; placeholder-text: "Ej. Dra. Sofía Delgado"; }
-                                }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     min-width: 0px;
+                                    spacing: 3px;
+                                    Text { text: "Nombre y apellidos *"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
+                                    LineEdit { min-width: 0px; height: 32px; text <=> root.wm-name; placeholder-text: "Ej. Persona Demo"; }
+                                }
+                                if !root.is-tiny: VerticalLayout {
+                                    width: 146px;
                                     spacing: 3px;
                                     Text { text: "CI (11 dígitos)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 32px; text <=> root.wm-ci; read-only: root.worker-modal-readonly; placeholder-text: "00000000000"; }
+                                    LineEdit { min-width: 0px; height: 32px; text <=> root.wm-ci; placeholder-text: "00000000000"; }
+                                }
+                            }
+                            if root.is-tiny: VerticalLayout {
+                                spacing: 3px;
+                                Text { text: "CI (11 dígitos)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                LineEdit { height: 32px; text <=> root.wm-ci; placeholder-text: "00000000000"; }
+                            }
+
+                            // Fila 2: Estamento, Categoría, Grupo (Escalas IV-XXV), Vínculo
+                            if !root.is-narrow: HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    horizontal-stretch: 2; min-width: 0px; spacing: 3px;
+                                    Text { text: "Estamento *"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                    ActionBtn { small: true; icon-name: "search"; label: root.wm-estamento != "" ? root.wm-estamento : "Elegir estamento..."; active: root.wm-picker-kind == "estamento"; clicked => { root.open-wm-picker("estamento"); } }
                                 }
                                 VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Cargo actual"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 32px; text <=> root.wm-cargo; read-only: root.worker-modal-readonly; placeholder-text: "Ej. Médico Especialista"; }
+                                    width: 112px; spacing: 3px;
+                                    Text { text: "Categoría"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                    ActionBtn { small: true; icon-name: "search"; label: root.wm-category != "" ? root.wm-category : "Cat."; active: root.wm-picker-kind == "categoria"; clicked => { root.open-wm-picker("categoria"); } }
+                                }
+                                VerticalLayout {
+                                    width: 118px; spacing: 3px;
+                                    Text { text: "Grupo"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                    ActionBtn { small: true; icon-name: "search"; label: root.wm-group != "" ? root.wm-group : "IV–XXV"; active: root.wm-picker-kind == "grupo"; clicked => { root.open-wm-picker("grupo"); } }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1; min-width: 0px; spacing: 3px;
+                                    Text { text: "Vínculo"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                    ActionBtn { small: true; icon-name: "search"; label: root.wm-vinculo != "" ? root.wm-vinculo : "Elegir..."; active: root.wm-picker-kind == "vinculo"; clicked => { root.open-wm-picker("vinculo"); } }
+                                }
+                            }
+                            if root.is-narrow: VerticalLayout {
+                                spacing: 6px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1; min-width: 0px; spacing: 3px;
+                                        Text { text: "Estamento *"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                        ActionBtn { small: true; icon-name: "search"; label: root.wm-estamento != "" ? root.wm-estamento : "Elegir..."; active: root.wm-picker-kind == "estamento"; clicked => { root.open-wm-picker("estamento"); } }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1; min-width: 0px; spacing: 3px;
+                                        Text { text: "Vínculo"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                        ActionBtn { small: true; icon-name: "search"; label: root.wm-vinculo != "" ? root.wm-vinculo : "Elegir..."; active: root.wm-picker-kind == "vinculo"; clicked => { root.open-wm-picker("vinculo"); } }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1; min-width: 0px; spacing: 3px;
+                                        Text { text: "Categoría"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                        ActionBtn { small: true; icon-name: "search"; label: root.wm-category != "" ? root.wm-category : "Elegir..."; active: root.wm-picker-kind == "categoria"; clicked => { root.open-wm-picker("categoria"); } }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1; min-width: 0px; spacing: 3px;
+                                        Text { text: "Grupo (IV–XXV)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                        ActionBtn { small: true; icon-name: "search"; label: root.wm-group != "" ? root.wm-group : "Elegir..."; active: root.wm-picker-kind == "grupo"; clicked => { root.open-wm-picker("grupo"); } }
+                                    }
                                 }
                             }
 
+                            // Fila 3: Cargo (ancho, desplegable buscable)
                             HorizontalLayout {
                                 spacing: 8px;
                                 VerticalLayout {
-                                    horizontal-stretch: 2;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Estamento"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 32px; text <=> root.wm-estamento; read-only: root.worker-modal-readonly; }
+                                    horizontal-stretch: 1; min-width: 0px; spacing: 3px;
+                                    Text { text: "Cargo actual *"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                    ActionBtn { small: true; icon-name: "search"; label: root.wm-cargo != "" ? root.wm-cargo : "Buscar o crear cargo..."; active: root.wm-picker-kind == "cargo"; clicked => { root.open-wm-picker("cargo"); } }
                                 }
                                 VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Cat."; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 32px; text: root.wm-category; read-only: true; }
+                                    width: 112px; spacing: 3px;
+                                    Text { text: "Antig. (años)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
+                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-sen-years; placeholder-text: "0"; }
                                 }
                             }
 
-                            HorizontalLayout {
-                                spacing: 8px;
+                            // Panel desplegable buscable inline para el campo seleccionado
+                            if root.wm-picker-kind != "": Card {
+                                background: Theme.surface-alt;
+                                border-color: Theme.accent;
                                 VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Grupo"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 32px; text <=> root.wm-group; read-only: root.worker-modal-readonly; }
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Vínculo"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 32px; text <=> root.wm-vinculo; read-only: root.worker-modal-readonly; }
+                                    padding: 8px; spacing: 6px;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        LineEdit {
+                                            horizontal-stretch: 1; min-width: 0px; height: 28px;
+                                            text: root.wm-picker-search;
+                                            placeholder-text: "Filtrar opciones de " + root.wm-picker-kind + "...";
+                                            edited(val) => { root.wm-picker-search-changed(val); }
+                                        }
+                                        if root.wm-picker-can-create: ActionBtn {
+                                            small: true; primary: true; icon-name: "plus";
+                                            label: "Crear «" + root.wm-picker-search + "»";
+                                            clicked => { root.create-wm-picker-option(root.wm-picker-search); }
+                                        }
+                                        IconBtn { icon-name: "close"; label: "Cerrar lista"; clicked => { root.wm-picker-kind = ""; } }
+                                    }
+                                    ScrollView {
+                                        height: Math.min(132px, Math.max(36px, root.wm-picker-options.length * 30px));
+                                        VerticalLayout {
+                                            spacing: 2px; alignment: start;
+                                            for opt in root.wm-picker-options: Rectangle {
+                                                height: 28px; border-radius: 5px;
+                                                background: opt-ta.has-hover ? Theme.accent-soft : transparent;
+                                                opt-ta := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.select-wm-picker-option(opt); }
+                                                }
+                                                Text {
+                                                    x: 8px; width: parent.width - 16px; height: 100%;
+                                                    text: opt; font-size: Theme.font-xs; color: Theme.text;
+                                                    vertical-alignment: center; overflow: elide;
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
                             Rectangle { height: 1px; background: Theme.border; }
-                            Text { text: "Desglose fijo de nómina (columnas originales del Excel)"; font-size: Theme.font-xs; font-weight: 700; color: Theme.accent; }
+                            Text { text: "Importes salariales (CUP)"; font-size: Theme.font-xs; font-weight: 700; color: Theme.accent; }
 
-                            HorizontalLayout {
-                                spacing: 8px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Salario escala"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-salary; read-only: root.worker-modal-readonly; placeholder-text: "5200.00"; }
+                            // Rejilla monetaria responsiva (4 cols en ancho, 2 en estrecho)
+                            if !root.is-narrow: VerticalLayout {
+                                spacing: 7px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Salario escala * (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-salary; placeholder-text: "0.00"; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Antigüedad (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-seniority; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Cond. lab. esp. (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-night; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "SIUM (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-sium; edited(_) => { root.wm-money-edited(); } } }
                                 }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Antigüedad (años)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-sen-years; read-only: root.worker-modal-readonly; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Maestría (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-maestria; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Cat. docente (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-doc; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "As. Doc. (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-as-doc; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Pacientes Hosp. (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-pac-hosp; edited(_) => { root.wm-money-edited(); } } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "C. Espc. (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-c-espc; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "G. Elec. (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-g-elec; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Ptes. Hosp. (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-ptes-hosp; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Guayabo (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-guayabo; edited(_) => { root.wm-money-edited(); } } }
                                 }
                             }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Antigüedad (CUP)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-seniority; read-only: root.worker-modal-readonly; }
+                            if root.is-narrow: VerticalLayout {
+                                spacing: 7px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Salario escala * (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-salary; placeholder-text: "0.00"; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Antigüedad (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-seniority; edited(_) => { root.wm-money-edited(); } } }
                                 }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Cond. lab. esp."; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-night; read-only: root.worker-modal-readonly; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Cond. lab. esp. (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-night; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "SIUM (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-sium; edited(_) => { root.wm-money-edited(); } } }
                                 }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "SIUM"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-sium; read-only: root.worker-modal-readonly; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Maestría (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-maestria; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Cat. docente (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-doc; edited(_) => { root.wm-money-edited(); } } }
                                 }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Maestría"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-maestria; read-only: root.worker-modal-readonly; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "As. Doc. (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-as-doc; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Pacientes Hosp. (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-pac-hosp; edited(_) => { root.wm-money-edited(); } } }
                                 }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Cat. docente"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-doc; read-only: root.worker-modal-readonly; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "C. Espc. (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-c-espc; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "G. Elec. (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-g-elec; edited(_) => { root.wm-money-edited(); } } }
                                 }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "As. Doc."; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-as-doc; read-only: root.worker-modal-readonly; }
-                                }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Pacientes Hosp."; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-pac-hosp; read-only: root.worker-modal-readonly; }
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "C. Espc."; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-c-espc; read-only: root.worker-modal-readonly; }
-                                }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "G. Elec."; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-g-elec; read-only: root.worker-modal-readonly; }
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Ptes. Hosp."; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-ptes-hosp; read-only: root.worker-modal-readonly; }
-                                }
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    spacing: 3px;
-                                    Text { text: "Guayabo"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                                    LineEdit { min-width: 0px; height: 30px; text <=> root.wm-guayabo; read-only: root.worker-modal-readonly; }
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    min-width: 0px;
-                                    alignment: end;
-                                    Text {
-                                        text: "El total a cobrar se calcula automáticamente al guardar.";
-                                        font-size: Theme.font-xs;
-                                        color: Theme.text-subtle;
-                                        wrap: word-wrap;
-                                    }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Ptes. Hosp. (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-ptes-hosp; edited(_) => { root.wm-money-edited(); } } }
+                                    VerticalLayout { horizontal-stretch: 1; min-width: 0px; spacing: 2px; Text { text: "Guayabo (CUP)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; } LineEdit { min-width: 0px; height: 30px; text <=> root.wm-guayabo; edited(_) => { root.wm-money-edited(); } } }
                                 }
                             }
                         }
@@ -5794,9 +5945,24 @@ export component AppWindow inherits Window {
                         wrap: word-wrap;
                     }
 
+                    Rectangle { height: 1px; background: Theme.border; }
+
+                    // Pie fijo con total calculado en vivo
                     HorizontalLayout {
-                        spacing: 8px;
-                        alignment: end;
+                        spacing: 10px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 36px;
+                            border-radius: 7px;
+                            background: Theme.ok-bg;
+                            border-width: 1px;
+                            border-color: Theme.ok-border;
+                            HorizontalLayout {
+                                padding-left: 10px; padding-right: 10px; spacing: 8px;
+                                Text { text: "Total a cobrar en vivo"; font-size: Theme.font-xs; font-weight: 700; color: Theme.ok; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                Text { text: root.wm-total-preview + " CUP"; font-size: Theme.font-sub; font-weight: 700; color: Theme.ok; vertical-alignment: center; }
+                            }
+                        }
                         ActionBtn {
                             small: true;
                             label: root.worker-modal-readonly ? "Cerrar" : "Cancelar";
@@ -6340,6 +6506,12 @@ export component AppWindow inherits Window {
                             VerticalLayout { padding: 8px; spacing: 2px; Text { text: "Vacantes"; font-size: Theme.font-xs; color: Theme.warn; } Text { text: "" + root.import-preview-vacant; font-size: 18px; font-weight: 700; color: Theme.warn; } }
                         }
                     }
+                    if root.import-separator-note != "": Text {
+                        text: root.import-separator-note;
+                        font-size: Theme.font-xs;
+                        color: Theme.info;
+                        wrap: word-wrap;
+                    }
                     if root.import-total-diff-z > 0: Text {
                         text: "Auditoría col. Z: " + root.import-total-diff-z + " diferencia(s) frente al total calculado; se revisarán en Auditoría.";
                         font-size: Theme.font-xs;
@@ -6376,43 +6548,183 @@ export component AppWindow inherits Window {
             Card {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                width: Math.min(460px, parent.width - 28px);
-                height: sc-box.preferred-height;
+                width: Math.min(540px, parent.width - 28px);
+                height: Math.min(620px, parent.height - 28px);
                 background: Theme.dialog-bg;
                 clip: true;
                 TouchArea { scroll-event(ev) => { return accept; } }
-                sc-box := VerticalLayout {
-                    padding: 16px; spacing: 9px;
+                VerticalLayout {
+                    padding: 16px; spacing: 8px;
                     HorizontalLayout {
                         Text { text: root.sc-is-new ? "Nueva columna del esquema" : "Editar columna del esquema"; font-size: Theme.font-title; font-weight: 700; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                        if root.sc-is-locked: VerticalLayout { alignment: center; Badge { text: "Candado"; bg: Theme.surface-alt; fg: Theme.text-muted; bd: Theme.border-strong; } }
                         IconBtn { icon-name: "close"; label: "Cerrar"; clicked => { root.cancel-schema-modal(); } }
                     }
-                    if root.sc-is-new: Text { text: "Clave interna (opcional)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
-                    if root.sc-is-new: LineEdit { height: 32px; text <=> root.sc-key; placeholder-text: "ej. guardia_nocturna_cents"; }
-                    Text { text: "Nombre visible"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
-                    LineEdit { height: 32px; text <=> root.sc-name; placeholder-text: "ej. Antigüedad 1"; }
-                    Text { text: "Tipo de dato"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
-                    HorizontalLayout {
-                        spacing: 4px;
-                        ActionBtn { small: true; label: "Dinero"; active: root.sc-type-code == "money"; clicked => { root.sc-type-code = "money"; } }
-                        ActionBtn { small: true; label: "Texto"; active: root.sc-type-code == "text"; clicked => { root.sc-type-code = "text"; } }
-                        ActionBtn { small: true; label: "Entero"; active: root.sc-type-code == "int"; clicked => { root.sc-type-code = "int"; } }
-                        ActionBtn { small: true; label: "CI 11"; active: root.sc-type-code == "ci"; clicked => { root.sc-type-code = "ci"; } }
-                    }
-                    Text { text: "Columna origen Excel (ej. I, M+N, R)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
-                    LineEdit { height: 32px; text <=> root.sc-excel-source; }
-                    Text { text: "Nota o descripción"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
-                    LineEdit { height: 32px; text <=> root.sc-note; }
-                    HorizontalLayout {
-                        spacing: 14px;
-                        ToggleSwitch { label: "Visible en tabla"; checked: root.sc-visible; toggled(v) => { root.sc-visible = v; } }
-                        ToggleSwitch { label: "Suma al total"; checked: root.sc-sum-in-total; toggled(v) => { root.sc-sum-in-total = v; } }
+                    Rectangle { height: 1px; background: Theme.border; }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        horizontal-stretch: 1;
+                        VerticalLayout {
+                            spacing: 8px; padding-right: 6px; alignment: start;
+                            if root.sc-is-new: VerticalLayout {
+                                spacing: 3px;
+                                Text { text: "Clave interna (opcional)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                LineEdit { height: 30px; text <=> root.sc-key; placeholder-text: "ej. guardia_nocturna_cents"; }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    horizontal-stretch: 2; min-width: 0px; spacing: 3px;
+                                    Text { text: "Nombre visible *"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                    LineEdit { min-width: 0px; height: 30px; text <=> root.sc-name; placeholder-text: "ej. Antigüedad 1"; }
+                                }
+                                VerticalLayout {
+                                    width: 112px; spacing: 3px;
+                                    Text { text: "Ancho (px)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                    LineEdit { min-width: 0px; height: 30px; text <=> root.sc-width; placeholder-text: "120"; }
+                                }
+                            }
+                            Text { text: "Tipo de dato"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                ActionBtn { small: true; label: "Dinero"; active: root.sc-type-code == "money"; clicked => { root.sc-type-code = "money"; } }
+                                ActionBtn { small: true; label: "Texto"; active: root.sc-type-code == "text"; clicked => { root.sc-type-code = "text"; } }
+                                ActionBtn { small: true; label: "T. largo"; active: root.sc-type-code == "longtext"; clicked => { root.sc-type-code = "longtext"; } }
+                                ActionBtn { small: true; label: "Entero"; active: root.sc-type-code == "int"; clicked => { root.sc-type-code = "int"; } }
+                                ActionBtn { small: true; label: "Dec./%"; active: root.sc-type-code == "decimal"; clicked => { root.sc-type-code = "decimal"; } }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                ActionBtn { small: true; label: "CI 11"; active: root.sc-type-code == "ci"; clicked => { root.sc-type-code = "ci"; } }
+                                ActionBtn { small: true; label: "Sí / No"; active: root.sc-type-code == "bool"; clicked => { root.sc-type-code = "bool"; } }
+                                ActionBtn { small: true; label: "Fecha"; active: root.sc-type-code == "date"; clicked => { root.sc-type-code = "date"; } }
+                                ActionBtn { small: true; label: "Catálogo"; active: root.sc-type-code == "catalog"; clicked => { root.sc-type-code = "catalog"; } }
+                                ActionBtn { small: true; label: "Calculado"; active: root.sc-type-code == "calc"; clicked => { root.sc-type-code = "calc"; } }
+                            }
+                            if root.sc-type-code == "catalog": VerticalLayout {
+                                spacing: 3px;
+                                Text { text: "Catálogo asociado"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    ActionBtn { small: true; label: "Estamento"; active: root.sc-catalog-key == "estamento"; clicked => { root.sc-catalog-key = "estamento"; } }
+                                    ActionBtn { small: true; label: "Categoría"; active: root.sc-catalog-key == "categoria"; clicked => { root.sc-catalog-key = "categoria"; } }
+                                    ActionBtn { small: true; label: "Vínculo"; active: root.sc-catalog-key == "vinculo"; clicked => { root.sc-catalog-key = "vinculo"; } }
+                                    ActionBtn { small: true; label: "Cargo"; active: root.sc-catalog-key == "cargo"; clicked => { root.sc-catalog-key = "cargo"; } }
+                                }
+                            }
+                            if root.sc-type-code == "calc": VerticalLayout {
+                                spacing: 3px;
+                                Text { text: "Fórmula segura (solo claves, números, + - * / y paréntesis)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                LineEdit { height: 30px; text <=> root.sc-formula; placeholder-text: "ej. salario_escala_cents * 0.15"; }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; min-width: 0px; spacing: 3px;
+                                    Text { text: "Columna origen Excel (ej. I, M+N)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                    LineEdit { min-width: 0px; height: 30px; text <=> root.sc-excel-source; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1; min-width: 0px; spacing: 3px;
+                                    Text { text: "Formato / unidad"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                    LineEdit { min-width: 0px; height: 30px; text <=> root.sc-format-hint; placeholder-text: "CUP / % / YYYY-MM-DD"; }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; min-width: 0px; spacing: 3px;
+                                    Text { text: "Valor por defecto"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                    LineEdit { min-width: 0px; height: 30px; text <=> root.sc-default-value; }
+                                }
+                                VerticalLayout {
+                                    width: 170px; spacing: 3px;
+                                    Text { text: "Editable por"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                                    HorizontalLayout {
+                                        spacing: 4px;
+                                        ActionBtn { small: true; label: "Admin"; active: root.sc-editable-role != "all"; clicked => { root.sc-editable-role = "admin"; } }
+                                        ActionBtn { small: true; label: "Todos"; active: root.sc-editable-role == "all"; clicked => { root.sc-editable-role = "all"; } }
+                                    }
+                                }
+                            }
+                            Text { text: "Nota o descripción"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                            LineEdit { height: 30px; text <=> root.sc-note; }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                ToggleSwitch { label: "Visible"; checked: root.sc-visible; toggled(v) => { root.sc-visible = v; } }
+                                ToggleSwitch { label: "Suma total"; checked: root.sc-sum-in-total; toggled(v) => { root.sc-sum-in-total = v; } }
+                                ToggleSwitch { label: "Exportar"; checked: root.sc-exportable; toggled(v) => { root.sc-exportable = v; } }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                ToggleSwitch { label: "Obligatorio"; checked: root.sc-required; toggled(v) => { root.sc-required = v; } }
+                                ToggleSwitch { label: "Único (sin duplicados)"; checked: root.sc-unique; toggled(v) => { root.sc-unique = v; } }
+                            }
+                        }
                     }
                     if root.sc-error != "": Text { text: root.sc-error; font-size: Theme.font-xs; color: Theme.danger; wrap: word-wrap; }
+                    Rectangle { height: 1px; background: Theme.border; }
                     HorizontalLayout {
                         spacing: 8px; alignment: end;
                         ActionBtn { small: true; label: "Cancelar"; clicked => { root.cancel-schema-modal(); } }
                         ActionBtn { small: true; primary: true; icon-name: "check"; label: "Guardar columna"; clicked => { root.save-schema-modal(); } }
+                    }
+                }
+            }
+        }
+
+        // ==================== MODAL EDITAR / NUEVA OPCIÓN DE CATÁLOGO ====================
+        if root.catalog-modal-open: Rectangle {
+            width: 100%; height: 100%; background: Theme.scrim;
+            TouchArea { clicked => { root.cancel-catalog-modal(); } scroll-event(ev) => { return accept; } }
+            Card {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: Math.min(460px, parent.width - 28px);
+                height: cm-box.preferred-height;
+                background: Theme.dialog-bg;
+                clip: true;
+                TouchArea { scroll-event(ev) => { return accept; } }
+                cm-box := VerticalLayout {
+                    padding: 16px; spacing: 8px;
+                    HorizontalLayout {
+                        Text { text: root.cm-is-new ? "Nueva opción de catálogo" : "Editar opción de catálogo"; font-size: Theme.font-title; font-weight: 700; color: Theme.text; horizontal-stretch: 1; vertical-alignment: center; }
+                        IconBtn { icon-name: "close"; label: "Cerrar"; clicked => { root.cancel-catalog-modal(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            width: 112px; spacing: 3px;
+                            Text { text: "Código *"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                            LineEdit { min-width: 0px; height: 32px; text <=> root.cm-code; placeholder-text: "ej. MED"; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1; min-width: 0px; spacing: 3px;
+                            Text { text: "Nombre visible *"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                            LineEdit { min-width: 0px; height: 32px; text <=> root.cm-name; placeholder-text: "Nombre para mostrar"; }
+                        }
+                    }
+                    if root.catalog-kind == 0: HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            width: 112px; spacing: 3px;
+                            Text { text: "Prefijo plaza"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                            LineEdit { min-width: 0px; height: 32px; text <=> root.cm-prefix; placeholder-text: "M"; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1; min-width: 0px; spacing: 3px;
+                            Text { text: "Alias Excel (separados por coma)"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                            LineEdit { min-width: 0px; height: 32px; text <=> root.cm-aliases; placeholder-text: "medico,medicos"; }
+                        }
+                    }
+                    Text { text: "Nota"; font-size: Theme.font-xs; font-weight: 600; color: Theme.text-muted; }
+                    LineEdit { height: 32px; text <=> root.cm-note; }
+                    ToggleSwitch { label: "Activa para nuevas altas"; checked: root.cm-active; toggled(v) => { root.cm-active = v; } }
+                    if root.cm-error != "": Text { text: root.cm-error; font-size: Theme.font-xs; color: Theme.danger; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 8px; alignment: end;
+                        ActionBtn { small: true; label: "Cancelar"; clicked => { root.cancel-catalog-modal(); } }
+                        ActionBtn { small: true; primary: true; icon-name: "check"; label: "Guardar"; clicked => { root.save-catalog-modal(); } }
                     }
                 }
             }

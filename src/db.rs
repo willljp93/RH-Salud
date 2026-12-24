@@ -1,14 +1,16 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::core::{
-    app_data_dir, default_dashboard_widgets, default_schema_columns, demo_audit_items, demo_scales,
-    demo_users, demo_workers, ActivityEntry, AuditFixKind, AuditItem, DashboardWidget,
-    MonthSnapshot, Preferences, Role, ScaleRow, SchemaColumnDef, SchemaDataType, Severity,
-    UserAccount, WorkerRecord, ACTIVE_MONTH, ACTIVE_PERIOD,
+    app_data_dir, default_catalog_entries, default_dashboard_widgets, default_schema_columns,
+    demo_audit_items, demo_scales, demo_users, demo_workers, ActivityEntry, AuditFixKind,
+    AuditItem, CatalogEntry, CatalogKind, DashboardWidget, MonthSnapshot, Preferences, Role,
+    ScaleRow, SchemaColumnDef, SchemaDataType, Severity, UserAccount, WorkerRecord, ACTIVE_MONTH,
+    ACTIVE_PERIOD,
 };
 
 pub fn database_path() -> PathBuf {
@@ -17,6 +19,7 @@ pub fn database_path() -> PathBuf {
 
 pub struct Database {
     conn: Connection,
+    db_path: PathBuf,
 }
 
 impl Database {
@@ -32,9 +35,250 @@ impl Database {
     pub fn open_at(path: &Path) -> Result<Self, String> {
         let conn =
             Connection::open(path).map_err(|e| format!("No se pudo abrir la base SQLite: {e}"))?;
-        let db = Self { conn };
+        let db = Self {
+            conn,
+            db_path: path.to_path_buf(),
+        };
         db.init_schema()?;
+        db.migrate_if_needed()?;
         Ok(db)
+    }
+
+    pub fn backup_database(&self, tag: &str) -> Result<PathBuf, String> {
+        if !self.db_path.exists() {
+            return Ok(self.db_path.clone());
+        }
+        let meta = fs::metadata(&self.db_path).map_err(|e| format!("Error leyendo BD: {e}"))?;
+        if meta.len() == 0 {
+            return Ok(self.db_path.clone());
+        }
+        let dir = self.db_path.parent().unwrap_or_else(|| Path::new("."));
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let backup_name = format!("rh_salud_backup_{tag}_{ts}.db");
+        let backup_path = dir.join(backup_name);
+        fs::copy(&self.db_path, &backup_path)
+            .map_err(|e| format!("No se pudo respaldar la base SQLite: {e}"))?;
+        // Mantener solo los 5 respaldos más recientes con el mismo prefijo.
+        let prefix = format!("rh_salud_backup_{tag}_");
+        if let Ok(entries) = fs::read_dir(dir) {
+            let mut matching: Vec<PathBuf> = entries
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".db"))
+                })
+                .collect();
+            matching.sort();
+            while matching.len() > 5 {
+                if let Some(old) = matching.first().cloned() {
+                    let _ = fs::remove_file(old);
+                    matching.remove(0);
+                }
+            }
+        }
+        Ok(backup_path)
+    }
+
+    fn table_has_column(&self, table: &str, column: &str) -> bool {
+        let sql = format!("PRAGMA table_info({table})");
+        let Ok(mut stmt) = self.conn.prepare(&sql) else {
+            return false;
+        };
+        let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(1)) else {
+            return false;
+        };
+        rows.filter_map(Result::ok).any(|name| name == column)
+    }
+
+    fn ensure_column(&self, table: &str, column: &str, ddl: &str) -> Result<(), String> {
+        if !self.table_has_column(table, column) {
+            let sql = format!("ALTER TABLE {table} ADD COLUMN {column} {ddl}");
+            self.conn
+                .execute(&sql, [])
+                .map_err(|e| format!("Error migrando {table}.{column}: {e}"))?;
+        }
+        Ok(())
+    }
+
+    fn migrate_if_needed(&self) -> Result<(), String> {
+        let version: i64 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap_or(0);
+        if version >= 2 {
+            return Ok(());
+        }
+        if version == 1 {
+            let _ = self.backup_database("pre_v2");
+        }
+        self.conn
+            .execute_batch(
+                "
+                CREATE TABLE IF NOT EXISTS cat_estamentos (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code TEXT NOT NULL UNIQUE,
+                    name TEXT NOT NULL UNIQUE,
+                    plaza_prefix TEXT NOT NULL DEFAULT 'AD',
+                    match_aliases TEXT NOT NULL DEFAULT '',
+                    default_estamento_id INTEGER,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    note TEXT NOT NULL DEFAULT '',
+                    is_system INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_cat_estamentos_active
+                    ON cat_estamentos (active, sort_order);
+
+                CREATE TABLE IF NOT EXISTS cat_categorias (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code TEXT NOT NULL UNIQUE,
+                    name TEXT NOT NULL UNIQUE,
+                    plaza_prefix TEXT NOT NULL DEFAULT '',
+                    match_aliases TEXT NOT NULL DEFAULT '',
+                    default_estamento_id INTEGER,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    note TEXT NOT NULL DEFAULT '',
+                    is_system INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_cat_categorias_active
+                    ON cat_categorias (active, sort_order);
+
+                CREATE TABLE IF NOT EXISTS cat_vinculos (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code TEXT NOT NULL UNIQUE,
+                    name TEXT NOT NULL UNIQUE,
+                    plaza_prefix TEXT NOT NULL DEFAULT '',
+                    match_aliases TEXT NOT NULL DEFAULT '',
+                    default_estamento_id INTEGER,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    note TEXT NOT NULL DEFAULT '',
+                    is_system INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_cat_vinculos_active
+                    ON cat_vinculos (active, sort_order);
+
+                CREATE TABLE IF NOT EXISTS cat_cargos (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code TEXT NOT NULL UNIQUE,
+                    name TEXT NOT NULL UNIQUE,
+                    plaza_prefix TEXT NOT NULL DEFAULT '',
+                    match_aliases TEXT NOT NULL DEFAULT '',
+                    default_estamento_id INTEGER,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    active INTEGER NOT NULL DEFAULT 1,
+                    note TEXT NOT NULL DEFAULT '',
+                    is_system INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_cat_cargos_active
+                    ON cat_cargos (active, sort_order);
+                ",
+            )
+            .map_err(|e| format!("Error creando catálogos SQLite v2: {e}"))?;
+
+        // Columnas nuevas de catálogo (id + etiqueta histórica) en plantilla_registros.
+        self.ensure_column("plantilla_registros", "estamento_id", "INTEGER")?;
+        self.ensure_column("plantilla_registros", "category_id", "INTEGER")?;
+        self.ensure_column("plantilla_registros", "vinculo_id", "INTEGER")?;
+        self.ensure_column("plantilla_registros", "cargo_id", "INTEGER")?;
+
+        // Metadatos extendidos en schema_columns.
+        self.ensure_column("schema_columns", "required", "INTEGER NOT NULL DEFAULT 0")?;
+        self.ensure_column("schema_columns", "is_unique", "INTEGER NOT NULL DEFAULT 0")?;
+        self.ensure_column("schema_columns", "default_value", "TEXT NOT NULL DEFAULT ''")?;
+        self.ensure_column("schema_columns", "catalog_key", "TEXT NOT NULL DEFAULT ''")?;
+        self.ensure_column("schema_columns", "formula_expr", "TEXT NOT NULL DEFAULT ''")?;
+        self.ensure_column("schema_columns", "format_hint", "TEXT NOT NULL DEFAULT ''")?;
+        self.ensure_column(
+            "schema_columns",
+            "suggested_width",
+            "INTEGER NOT NULL DEFAULT 120",
+        )?;
+        self.ensure_column(
+            "schema_columns",
+            "editable_role",
+            "TEXT NOT NULL DEFAULT 'admin'",
+        )?;
+        self.ensure_column("schema_columns", "exportable", "INTEGER NOT NULL DEFAULT 1")?;
+        self.ensure_column("schema_columns", "is_locked", "INTEGER NOT NULL DEFAULT 0")?;
+
+        // Semilla idempotente de catálogos canónicos.
+        for entry in default_catalog_entries() {
+            let tbl = entry.kind.table_name();
+            let sql = format!(
+                "INSERT OR IGNORE INTO {tbl}
+                 (code, name, plaza_prefix, match_aliases, default_estamento_id,
+                  sort_order, active, note, is_system)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+            );
+            let _ = self.conn.execute(
+                &sql,
+                params![
+                    entry.code,
+                    entry.name,
+                    entry.plaza_prefix,
+                    entry.match_aliases,
+                    entry.default_estamento_id,
+                    entry.sort_order,
+                    i32::from(entry.active),
+                    entry.note,
+                    i32::from(entry.is_system),
+                ],
+            );
+        }
+
+        // Backfill de etiquetas existentes sin sobrescribir la historia guardada.
+        let _ = self.conn.execute_batch(
+            "
+            UPDATE schema_columns
+               SET is_locked = 1
+             WHERE col_key IN (
+                 'nombre_apellidos', 'ci', 'estamento', 'categoria',
+                 'grupo', 'salario_escala_cents', 'total_a_cobrar_cents'
+             );
+            UPDATE schema_columns SET catalog_key = 'estamento'
+             WHERE col_key = 'estamento' AND catalog_key = '';
+            UPDATE schema_columns SET catalog_key = 'categoria'
+             WHERE col_key = 'categoria' AND catalog_key = '';
+            UPDATE schema_columns SET catalog_key = 'vinculo'
+             WHERE col_key = 'vinculo' AND catalog_key = '';
+            UPDATE schema_columns SET catalog_key = 'cargo'
+             WHERE col_key = 'cargo' AND catalog_key = '';
+
+            UPDATE plantilla_registros
+               SET estamento_id = (
+                   SELECT id FROM cat_estamentos e WHERE e.name = plantilla_registros.estamento
+               )
+             WHERE estamento_id IS NULL;
+            UPDATE plantilla_registros
+               SET category_id = (
+                   SELECT id FROM cat_categorias c
+                    WHERE c.code = plantilla_registros.category
+                       OR c.name = plantilla_registros.category
+                    LIMIT 1
+               )
+             WHERE category_id IS NULL;
+            UPDATE plantilla_registros
+               SET vinculo_id = (
+                   SELECT id FROM cat_vinculos v WHERE v.name = plantilla_registros.vinculo
+               )
+             WHERE vinculo_id IS NULL;
+            UPDATE plantilla_registros
+               SET cargo_id = (
+                   SELECT id FROM cat_cargos g WHERE g.name = plantilla_registros.cargo
+               )
+             WHERE cargo_id IS NULL;
+
+            PRAGMA user_version = 2;
+            ",
+        );
+        Ok(())
     }
 
     fn init_schema(&self) -> Result<(), String> {
@@ -242,8 +486,11 @@ impl Database {
             tx.execute(
                 "INSERT INTO schema_columns
                  (col_key, display_name, data_type, note, sort_order,
-                  visible, sum_in_total, excel_source, is_provisional, is_system)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                  visible, sum_in_total, excel_source, is_provisional, is_system,
+                  required, is_unique, default_value, catalog_key, formula_expr,
+                  format_hint, suggested_width, editable_role, exportable, is_locked)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+                         ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
                 params![
                     col.key,
                     col.display_name,
@@ -255,6 +502,16 @@ impl Database {
                     col.excel_source,
                     i32::from(col.is_provisional),
                     i32::from(col.is_system),
+                    i32::from(col.required),
+                    i32::from(col.is_unique),
+                    col.default_value,
+                    col.catalog_key,
+                    col.formula_expr,
+                    col.format_hint,
+                    col.suggested_width,
+                    col.editable_role,
+                    i32::from(col.exportable),
+                    i32::from(col.is_locked),
                 ],
             )
             .map_err(|e| format!("Error guardando columna {}: {e}", col.key))?;
@@ -268,7 +525,9 @@ impl Database {
             .conn
             .prepare(
                 "SELECT col_key, display_name, data_type, note, sort_order,
-                        visible, sum_in_total, excel_source, is_provisional, is_system
+                        visible, sum_in_total, excel_source, is_provisional, is_system,
+                        required, is_unique, default_value, catalog_key, formula_expr,
+                        format_hint, suggested_width, editable_role, exportable, is_locked
                  FROM schema_columns
                  ORDER BY sort_order ASC, col_key ASC",
             )
@@ -287,6 +546,16 @@ impl Database {
                     excel_source: r.get(7)?,
                     is_provisional: r.get::<_, i32>(8)? != 0,
                     is_system: r.get::<_, i32>(9)? != 0,
+                    required: r.get::<_, i32>(10)? != 0,
+                    is_unique: r.get::<_, i32>(11)? != 0,
+                    default_value: r.get(12)?,
+                    catalog_key: r.get(13)?,
+                    formula_expr: r.get(14)?,
+                    format_hint: r.get(15)?,
+                    suggested_width: r.get(16)?,
+                    editable_role: r.get(17)?,
+                    exportable: r.get::<_, i32>(18)? != 0,
+                    is_locked: r.get::<_, i32>(19)? != 0,
                 })
             })
             .map_err(|e| format!("Error leyendo esquema: {e}"))?;
@@ -295,6 +564,176 @@ impl Database {
             out.push(row.map_err(|e| format!("Error fila esquema: {e}"))?);
         }
         Ok(out)
+    }
+
+    pub fn period_worker_count(&self, period: &str) -> Result<usize, String> {
+        let cnt: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM plantilla_registros WHERE period = ?1",
+                params![period],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("Error contando registros del mes {period}: {e}"))?;
+        Ok(cnt.max(0) as usize)
+    }
+
+    pub fn load_catalog(&self, kind: CatalogKind) -> Result<Vec<CatalogEntry>, String> {
+        let tbl = kind.table_name();
+        let sql = format!(
+            "SELECT id, code, name, plaza_prefix, match_aliases, default_estamento_id,
+                    sort_order, active, note, is_system
+             FROM {tbl}
+             ORDER BY sort_order ASC, name ASC"
+        );
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| format!("Error consultando catálogo {}: {e}", kind.label()))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(CatalogEntry {
+                    id: r.get(0)?,
+                    kind,
+                    code: r.get(1)?,
+                    name: r.get(2)?,
+                    plaza_prefix: r.get(3)?,
+                    match_aliases: r.get(4)?,
+                    default_estamento_id: r.get(5)?,
+                    sort_order: r.get(6)?,
+                    active: r.get::<_, i32>(7)? != 0,
+                    note: r.get(8)?,
+                    is_system: r.get::<_, i32>(9)? != 0,
+                })
+            })
+            .map_err(|e| format!("Error leyendo catálogo {}: {e}", kind.label()))?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| format!("Error fila catálogo: {e}"))?);
+        }
+        Ok(out)
+    }
+
+    pub fn upsert_catalog_entry(&self, entry: &CatalogEntry) -> Result<i64, String> {
+        let tbl = entry.kind.table_name();
+        if entry.id > 0 {
+            let sql = format!(
+                "UPDATE {tbl}
+                    SET code = ?1, name = ?2, plaza_prefix = ?3, match_aliases = ?4,
+                        default_estamento_id = ?5, sort_order = ?6, active = ?7, note = ?8
+                  WHERE id = ?9"
+            );
+            self.conn
+                .execute(
+                    &sql,
+                    params![
+                        entry.code,
+                        entry.name,
+                        entry.plaza_prefix,
+                        entry.match_aliases,
+                        entry.default_estamento_id,
+                        entry.sort_order,
+                        i32::from(entry.active),
+                        entry.note,
+                        entry.id,
+                    ],
+                )
+                .map_err(|e| format!("Error actualizando {}: {e}", entry.name))?;
+            Ok(entry.id)
+        } else {
+            let sql = format!(
+                "INSERT INTO {tbl}
+                 (code, name, plaza_prefix, match_aliases, default_estamento_id,
+                  sort_order, active, note, is_system)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+            );
+            self.conn
+                .execute(
+                    &sql,
+                    params![
+                        entry.code,
+                        entry.name,
+                        entry.plaza_prefix,
+                        entry.match_aliases,
+                        entry.default_estamento_id,
+                        entry.sort_order,
+                        i32::from(entry.active),
+                        entry.note,
+                        i32::from(entry.is_system),
+                    ],
+                )
+                .map_err(|e| format!("Error creando {}: {e}", entry.name))?;
+            Ok(self.conn.last_insert_rowid())
+        }
+    }
+
+    pub fn set_catalog_active(
+        &self,
+        kind: CatalogKind,
+        id: i64,
+        active: bool,
+    ) -> Result<(), String> {
+        let tbl = kind.table_name();
+        let sql = format!("UPDATE {tbl} SET active = ?1 WHERE id = ?2");
+        self.conn
+            .execute(&sql, params![i32::from(active), id])
+            .map_err(|e| format!("Error actualizando estado en catálogo: {e}"))?;
+        Ok(())
+    }
+
+    pub fn count_catalog_refs(
+        &self,
+        kind: CatalogKind,
+        id: i64,
+        name: &str,
+    ) -> Result<usize, String> {
+        let (id_col, text_col) = match kind {
+            CatalogKind::Estamento => ("estamento_id", "estamento"),
+            CatalogKind::Categoria => ("category_id", "category"),
+            CatalogKind::Vinculo => ("vinculo_id", "vinculo"),
+            CatalogKind::Cargo => ("cargo_id", "cargo"),
+        };
+        let sql = format!(
+            "SELECT COUNT(*) FROM plantilla_registros
+              WHERE {id_col} = ?1 OR {text_col} = ?2"
+        );
+        let cnt: i64 = self
+            .conn
+            .query_row(&sql, params![id, name], |r| r.get(0))
+            .map_err(|e| format!("Error contando referencias: {e}"))?;
+        Ok(cnt.max(0) as usize)
+    }
+
+    pub fn delete_catalog_entry(&self, kind: CatalogKind, id: i64) -> Result<(), String> {
+        let tbl = kind.table_name();
+        let sql = format!("DELETE FROM {tbl} WHERE id = ?1 AND is_system = 0");
+        self.conn
+            .execute(&sql, params![id])
+            .map_err(|e| format!("Error eliminando opción de catálogo: {e}"))?;
+        Ok(())
+    }
+
+    pub fn set_last_import_meta(&self, text: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO app_kv (k, v) VALUES ('last_import_meta', ?1)
+                 ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+                params![text],
+            )
+            .map_err(|e| format!("Error guardando origen de importación: {e}"))?;
+        Ok(())
+    }
+
+    pub fn get_last_import_meta(&self) -> Option<String> {
+        self.conn
+            .query_row(
+                "SELECT v FROM app_kv WHERE k = 'last_import_meta'",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
     }
 
     pub fn count_extra_values_for_column(&self, col_key: &str) -> Result<usize, String> {
@@ -348,10 +787,12 @@ impl Database {
                     sium_cents, maestria_cents, teaching_cat_cents, as_doc_cents,
                     hospitalized_patients_cents, c_espc_cents, g_elec_cents,
                     ptes_hosp_cents, guayabo_cents, reported_total_cents,
-                    vacant, in_mission
+                    vacant, in_mission,
+                    estamento_id, category_id, vinculo_id, cargo_id
                  ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                    ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27
+                    ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27,
+                    ?28, ?29, ?30, ?31
                  )",
                 params![
                     period,
@@ -381,6 +822,10 @@ impl Database {
                     w.reported_total_cents,
                     i32::from(w.vacant),
                     i32::from(w.in_mission),
+                    w.estamento_id,
+                    w.category_id,
+                    w.vinculo_id,
+                    w.cargo_id,
                 ],
             )
             .map_err(|e| format!("Error guardando plaza {}: {e}", w.plaza))?;
@@ -434,7 +879,8 @@ impl Database {
                         sium_cents, maestria_cents, teaching_cat_cents, as_doc_cents,
                         hospitalized_patients_cents, c_espc_cents, g_elec_cents,
                         ptes_hosp_cents, guayabo_cents, reported_total_cents,
-                        vacant, in_mission
+                        vacant, in_mission,
+                        estamento_id, category_id, vinculo_id, cargo_id
                  FROM plantilla_registros
                  WHERE period = ?1
                  ORDER BY rowid ASC",
@@ -473,6 +919,10 @@ impl Database {
                     reported_total_cents: r.get(24)?,
                     vacant: r.get::<_, i32>(25)? != 0,
                     in_mission: r.get::<_, i32>(26)? != 0,
+                    estamento_id: r.get(27)?,
+                    category_id: r.get(28)?,
+                    vinculo_id: r.get(29)?,
+                    cargo_id: r.get(30)?,
                     extra_cents: HashMap::new(),
                 })
             })
@@ -867,6 +1317,40 @@ mod tests {
                 .len(),
             workers.len()
         );
+        // Verificar migración v2 y catálogos sembrados.
+        let est = db.load_catalog(CatalogKind::Estamento).expect("est");
+        assert!(est.len() >= 10);
+        let cat = db.load_catalog(CatalogKind::Categoria).expect("cat");
+        assert!(cat.len() >= 5);
+        let vin = db.load_catalog(CatalogKind::Vinculo).expect("vin");
+        assert!(vin.len() >= 3);
+        let custom = CatalogEntry {
+            id: 0,
+            kind: CatalogKind::Cargo,
+            code: "CRG-TEST".to_string(),
+            name: "Cargo Prueba Ficticio".to_string(),
+            plaza_prefix: String::new(),
+            match_aliases: String::new(),
+            default_estamento_id: None,
+            sort_order: 99,
+            active: true,
+            note: "test".to_string(),
+            is_system: false,
+        };
+        let new_id = db.upsert_catalog_entry(&custom).expect("insert cargo");
+        assert!(new_id > 0);
+        db.set_catalog_active(CatalogKind::Cargo, new_id, false)
+            .expect("deactivate");
+        assert_eq!(
+            db.count_catalog_refs(CatalogKind::Cargo, new_id, &custom.name)
+                .expect("refs"),
+            0
+        );
+        db.delete_catalog_entry(CatalogKind::Cargo, new_id)
+            .expect("delete");
+        let bkp = db.backup_database("test").expect("backup");
+        assert!(bkp.exists());
+        let _ = fs::remove_file(&bkp);
         let _ = fs::remove_file(&tmp);
     }
 }

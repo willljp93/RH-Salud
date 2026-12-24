@@ -561,14 +561,14 @@ pub const DEFAULT_MAPPING_ALIGN: [ColAlign; 5] = [
     ColAlign::Center,
 ];
 
-// Columnas Esquema editable: 0 Columna, 1 Tipo, 2 Excel, 3 Visible, 4 Suma total, 5 Nota.
+// Columnas Esquema editable: 0 Ord., 1 Nombre visible, 2 Tipo, 3 Excel, 4 Visible, 5 Suma total.
 pub const DEFAULT_SCHEMA_ALIGN: [ColAlign; 6] = [
-    ColAlign::Left,
-    ColAlign::Center,
-    ColAlign::Center,
-    ColAlign::Center,
     ColAlign::Center,
     ColAlign::Left,
+    ColAlign::Center,
+    ColAlign::Center,
+    ColAlign::Center,
+    ColAlign::Center,
 ];
 
 pub const DEFAULT_NOMINA_WIDTHS: [i32; 12] = [74, 220, 114, 150, 54, 68, 175, 96, 88, 96, 98, 112];
@@ -585,7 +585,7 @@ pub const DEFAULT_USERS_WIDTHS: [i32; 4] = [240, 130, 108, 96];
 
 pub const DEFAULT_MAPPING_WIDTHS: [i32; 5] = [190, 200, 130, 190, 102];
 
-pub const DEFAULT_SCHEMA_WIDTHS: [i32; 6] = [185, 112, 74, 78, 86, 220];
+pub const DEFAULT_SCHEMA_WIDTHS: [i32; 6] = [54, 248, 114, 96, 76, 86];
 
 fn encode_aligns(aligns: &[ColAlign]) -> String {
     aligns
@@ -999,6 +999,10 @@ pub struct WorkerRecord {
     pub reported_total_cents: Option<i64>,
     pub vacant: bool,
     pub in_mission: bool,
+    pub estamento_id: Option<i64>,
+    pub category_id: Option<i64>,
+    pub vinculo_id: Option<i64>,
+    pub cargo_id: Option<i64>,
     pub extra_cents: HashMap<String, i64>,
 }
 
@@ -1047,7 +1051,32 @@ impl WorkerRecord {
         }
     }
 
-    /// Calcula el total respetando `sum_in_total` del esquema editable (incluye columnas ocultas).
+    pub fn column_numeric_value(&self, key: &str, schema: &[SchemaColumnDef]) -> f64 {
+        self.column_numeric_depth(key, schema, 0)
+    }
+
+    fn column_numeric_depth(&self, key: &str, schema: &[SchemaColumnDef], depth: usize) -> f64 {
+        if depth > 8 {
+            return 0.0;
+        }
+        if key == "antiguedad_anos" {
+            return f64::from(self.seniority_years);
+        }
+        if let Some(col) = schema.iter().find(|c| c.key == key) {
+            if col.data_type == SchemaDataType::Calculated
+                && !col.formula_expr.trim().is_empty()
+                && key != "total_a_cobrar_cents"
+            {
+                return eval_safe_formula(&col.formula_expr, &|ref_key| {
+                    self.column_numeric_depth(ref_key, schema, depth + 1)
+                })
+                .unwrap_or(0.0);
+            }
+        }
+        self.column_money_cents(key) as f64 / 100.0
+    }
+
+    /// Calcula el total canónico respetando `sum_in_total` (incluye ocultas y calculadas).
     pub fn total_cents_with_schema(&self, schema: &[SchemaColumnDef]) -> i64 {
         if schema.is_empty() {
             return self.computed_total_cents();
@@ -1055,7 +1084,14 @@ impl WorkerRecord {
         schema
             .iter()
             .filter(|c| c.sum_in_total && c.key != "total_a_cobrar_cents")
-            .map(|c| self.column_money_cents(&c.key))
+            .map(|c| {
+                if c.data_type == SchemaDataType::Calculated && !c.formula_expr.trim().is_empty() {
+                    let val = self.column_numeric_depth(&c.key, schema, 0);
+                    (val * 100.0).round() as i64
+                } else {
+                    self.column_money_cents(&c.key)
+                }
+            })
             .sum()
     }
 
@@ -1229,12 +1265,200 @@ pub const FIXED_EXCEL_COLUMNS: &[FixedSchemaField] = &[
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogKind {
+    Estamento,
+    Categoria,
+    Vinculo,
+    Cargo,
+}
+
+impl CatalogKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Estamento => "estamento",
+            Self::Categoria => "categoria",
+            Self::Vinculo => "vinculo",
+            Self::Cargo => "cargo",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Estamento => "Estamentos",
+            Self::Categoria => "Categorías",
+            Self::Vinculo => "Vínculos",
+            Self::Cargo => "Cargos",
+        }
+    }
+
+    pub fn table_name(self) -> &'static str {
+        match self {
+            Self::Estamento => "cat_estamentos",
+            Self::Categoria => "cat_categorias",
+            Self::Vinculo => "cat_vinculos",
+            Self::Cargo => "cat_cargos",
+        }
+    }
+
+    pub fn from_index(idx: i32) -> Self {
+        match idx {
+            1 => Self::Categoria,
+            2 => Self::Vinculo,
+            3 => Self::Cargo,
+            _ => Self::Estamento,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct CatalogEntry {
+    pub id: i64,
+    pub kind: CatalogKind,
+    pub code: String,
+    pub name: String,
+    pub plaza_prefix: String,
+    pub match_aliases: String,
+    pub default_estamento_id: Option<i64>,
+    pub sort_order: i32,
+    pub active: bool,
+    pub note: String,
+    pub is_system: bool,
+}
+
+pub fn default_catalog_entries() -> Vec<CatalogEntry> {
+    let mut out = Vec::new();
+    let estamentos = [
+        ("C", "Cuadros", "C", "cuadro,cuadros,dirigente", 1),
+        ("M", "Médicos", "M", "medico,medicos", 2),
+        ("E", "Estomatólogos", "E", "estomatologo,estomatologos", 3),
+        (
+            "ES",
+            "Enfermería Superior",
+            "ES",
+            "enfermeria superior,enfermera superior,enfermeras superiores",
+            4,
+        ),
+        (
+            "ET",
+            "Enfermería Técnica",
+            "ET",
+            "enfermeria tecnica,enfermera tecnica,enfermeras tecnicas",
+            5,
+        ),
+        ("TG", "Tecnólogos", "TG", "tecnologo,tecnologos", 6),
+        ("TC", "Técnicos", "TC", "tecnico,tecnicos", 7),
+        ("OP", "Operarios", "OP", "operario,operarios", 8),
+        ("SE", "Servicios", "SE", "servicio,servicios", 9),
+        (
+            "AD",
+            "Administrativos",
+            "AD",
+            "administrativo,administrativos",
+            10,
+        ),
+    ];
+    for (code, name, prefix, aliases, ord) in estamentos {
+        out.push(CatalogEntry {
+            id: 0,
+            kind: CatalogKind::Estamento,
+            code: code.to_string(),
+            name: name.to_string(),
+            plaza_prefix: prefix.to_string(),
+            match_aliases: aliases.to_string(),
+            default_estamento_id: None,
+            sort_order: ord,
+            active: true,
+            note: "Estamento base del sistema".to_string(),
+            is_system: true,
+        });
+    }
+    let categorias = [
+        ("C", "Cuadro", 1),
+        ("T", "Técnico / Profesional", 2),
+        ("O", "Operario", 3),
+        ("S", "Servicios", 4),
+        ("A", "Administrativo", 5),
+    ];
+    for (code, name, ord) in categorias {
+        out.push(CatalogEntry {
+            id: 0,
+            kind: CatalogKind::Categoria,
+            code: code.to_string(),
+            name: name.to_string(),
+            plaza_prefix: String::new(),
+            match_aliases: String::new(),
+            default_estamento_id: None,
+            sort_order: ord,
+            active: true,
+            note: "Categoría ocupacional".to_string(),
+            is_system: true,
+        });
+    }
+    let vinculos = [
+        ("PL", "Plantilla", 1),
+        ("PE", "Pluriempleo", 2),
+        ("CD", "Contrato", 3),
+    ];
+    for (code, name, ord) in vinculos {
+        out.push(CatalogEntry {
+            id: 0,
+            kind: CatalogKind::Vinculo,
+            code: code.to_string(),
+            name: name.to_string(),
+            plaza_prefix: String::new(),
+            match_aliases: String::new(),
+            default_estamento_id: None,
+            sort_order: ord,
+            active: true,
+            note: "Vínculo laboral".to_string(),
+            is_system: true,
+        });
+    }
+    let cargos = [
+        "Director General",
+        "Jefe de Servicio",
+        "Médico Especialista",
+        "Médico de Guardia",
+        "Estomatólogo General",
+        "Estomatólogo de Guardia",
+        "Lic. Enfermería",
+        "Enfermera Técnica de Sala",
+        "Tecnólogo de Laboratorio",
+        "Técnico en Farmacia",
+        "Operario de Mantenimiento",
+        "Auxiliar de Servicios",
+        "Especialista en Recursos Humanos",
+        "Contadora Principal",
+    ];
+    for (idx, name) in cargos.iter().enumerate() {
+        out.push(CatalogEntry {
+            id: 0,
+            kind: CatalogKind::Cargo,
+            code: format!("CRG-{:02}", idx + 1),
+            name: (*name).to_string(),
+            plaza_prefix: String::new(),
+            match_aliases: String::new(),
+            default_estamento_id: None,
+            sort_order: (idx + 1) as i32,
+            active: true,
+            note: String::new(),
+            is_system: false,
+        });
+    }
+    out
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SchemaDataType {
     Text,
+    LongText,
     Ci11,
     Integer,
+    Decimal,
     Money,
     Boolean,
+    Date,
+    Catalog,
     Calculated,
 }
 
@@ -1242,10 +1466,14 @@ impl SchemaDataType {
     pub fn code(self) -> &'static str {
         match self {
             Self::Text => "text",
+            Self::LongText => "longtext",
             Self::Ci11 => "ci",
             Self::Integer => "int",
+            Self::Decimal => "decimal",
             Self::Money => "money",
             Self::Boolean => "bool",
+            Self::Date => "date",
+            Self::Catalog => "catalog",
             Self::Calculated => "calc",
         }
     }
@@ -1253,20 +1481,28 @@ impl SchemaDataType {
     pub fn label(self) -> &'static str {
         match self {
             Self::Text => "Texto",
+            Self::LongText => "Texto largo",
             Self::Ci11 => "CI 11 díg.",
             Self::Integer => "Entero",
+            Self::Decimal => "Decimal / %",
             Self::Money => "Dinero",
-            Self::Boolean => "Booleano",
+            Self::Boolean => "Sí / No",
+            Self::Date => "Fecha",
+            Self::Catalog => "Catálogo",
             Self::Calculated => "Calculado",
         }
     }
 
     pub fn from_code(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
+            "longtext" | "texto_largo" => Self::LongText,
             "ci" => Self::Ci11,
             "int" | "integer" | "entero" => Self::Integer,
+            "decimal" | "pct" | "porcentaje" => Self::Decimal,
             "money" | "dinero" => Self::Money,
-            "bool" | "boolean" | "booleano" => Self::Boolean,
+            "bool" | "boolean" | "booleano" | "si_no" => Self::Boolean,
+            "date" | "fecha" => Self::Date,
+            "catalog" | "lista" | "catalogo" => Self::Catalog,
             "calc" | "calculado" => Self::Calculated,
             _ => Self::Text,
         }
@@ -1285,6 +1521,29 @@ pub struct SchemaColumnDef {
     pub excel_source: String,
     pub is_provisional: bool,
     pub is_system: bool,
+    pub required: bool,
+    pub is_unique: bool,
+    pub default_value: String,
+    pub catalog_key: String,
+    pub formula_expr: String,
+    pub format_hint: String,
+    pub suggested_width: i32,
+    pub editable_role: String,
+    pub exportable: bool,
+    pub is_locked: bool,
+}
+
+fn is_critical_schema_key(key: &str) -> bool {
+    matches!(
+        key,
+        "nombre_apellidos"
+            | "ci"
+            | "estamento"
+            | "categoria"
+            | "grupo"
+            | "salario_escala_cents"
+            | "total_a_cobrar_cents"
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1300,6 +1559,35 @@ fn make_col(
     is_provisional: bool,
     is_system: bool,
 ) -> SchemaColumnDef {
+    let catalog_key = match key {
+        "estamento" => "estamento",
+        "categoria" => "categoria",
+        "vinculo" => "vinculo",
+        "cargo" => "cargo",
+        _ => "",
+    };
+    let is_locked = is_critical_schema_key(key);
+    let required = matches!(
+        key,
+        "nombre_apellidos" | "estamento" | "salario_escala_cents"
+    );
+    let is_unique = key == "ci";
+    let format_hint = match data_type {
+        SchemaDataType::Money | SchemaDataType::Calculated => "CUP".to_string(),
+        SchemaDataType::Decimal => "0.00".to_string(),
+        SchemaDataType::Date => "YYYY-MM-DD".to_string(),
+        _ => String::new(),
+    };
+    let suggested_width = match data_type {
+        SchemaDataType::Text | SchemaDataType::LongText => 190,
+        SchemaDataType::Ci11 => 114,
+        SchemaDataType::Integer => 68,
+        SchemaDataType::Boolean => 70,
+        SchemaDataType::Money | SchemaDataType::Calculated => 112,
+        SchemaDataType::Decimal => 92,
+        SchemaDataType::Date => 104,
+        SchemaDataType::Catalog => 136,
+    };
     SchemaColumnDef {
         key: key.to_string(),
         display_name: display_name.to_string(),
@@ -1311,7 +1599,199 @@ fn make_col(
         excel_source: excel_source.to_string(),
         is_provisional,
         is_system,
+        required,
+        is_unique,
+        default_value: String::new(),
+        catalog_key: catalog_key.to_string(),
+        formula_expr: String::new(),
+        format_hint,
+        suggested_width,
+        editable_role: "admin".to_string(),
+        exportable: true,
+        is_locked,
     }
+}
+
+/// Evaluador seguro de fórmulas aritméticas básicas (`+ - * /` y paréntesis) sobre claves.
+struct FormulaParser<'a> {
+    src: &'a [u8],
+    pos: usize,
+    lookup: &'a dyn Fn(&str) -> f64,
+    refs: Vec<String>,
+}
+
+impl<'a> FormulaParser<'a> {
+    fn skip_ws(&mut self) {
+        while self.pos < self.src.len() && self.src[self.pos].is_ascii_whitespace() {
+            self.pos += 1;
+        }
+    }
+
+    fn parse_expr(&mut self) -> Result<f64, String> {
+        let mut val = self.parse_term()?;
+        loop {
+            self.skip_ws();
+            match self.src.get(self.pos) {
+                Some(b'+') => {
+                    self.pos += 1;
+                    val += self.parse_term()?;
+                }
+                Some(b'-') => {
+                    self.pos += 1;
+                    val -= self.parse_term()?;
+                }
+                _ => break,
+            }
+        }
+        Ok(val)
+    }
+
+    fn parse_term(&mut self) -> Result<f64, String> {
+        let mut val = self.parse_factor()?;
+        loop {
+            self.skip_ws();
+            match self.src.get(self.pos) {
+                Some(b'*') => {
+                    self.pos += 1;
+                    val *= self.parse_factor()?;
+                }
+                Some(b'/') => {
+                    self.pos += 1;
+                    let denom = self.parse_factor()?;
+                    val = if denom.abs() < f64::EPSILON {
+                        0.0
+                    } else {
+                        val / denom
+                    };
+                }
+                _ => break,
+            }
+        }
+        Ok(val)
+    }
+
+    fn parse_factor(&mut self) -> Result<f64, String> {
+        self.skip_ws();
+        match self.src.get(self.pos) {
+            Some(b'+') => {
+                self.pos += 1;
+                self.parse_factor()
+            }
+            Some(b'-') => {
+                self.pos += 1;
+                Ok(-self.parse_factor()?)
+            }
+            Some(b'(') => {
+                self.pos += 1;
+                let inner = self.parse_expr()?;
+                self.skip_ws();
+                if self.src.get(self.pos) == Some(&b')') {
+                    self.pos += 1;
+                    Ok(inner)
+                } else {
+                    Err("Falta paréntesis de cierre ')' en la fórmula.".to_string())
+                }
+            }
+            Some(b'0'..=b'9' | b'.') => {
+                let start = self.pos;
+                while self.pos < self.src.len()
+                    && (self.src[self.pos].is_ascii_digit() || self.src[self.pos] == b'.')
+                {
+                    self.pos += 1;
+                }
+                let tok = std::str::from_utf8(&self.src[start..self.pos])
+                    .map_err(|_| "Número inválido en la fórmula.".to_string())?;
+                tok.parse::<f64>()
+                    .map_err(|_| format!("Número inválido en la fórmula: {tok}"))
+            }
+            Some(b'a'..=b'z' | b'A'..=b'Z' | b'_') => {
+                let start = self.pos;
+                while self.pos < self.src.len()
+                    && (self.src[self.pos].is_ascii_alphanumeric() || self.src[self.pos] == b'_')
+                {
+                    self.pos += 1;
+                }
+                let ident = std::str::from_utf8(&self.src[start..self.pos])
+                    .map_err(|_| "Identificador inválido en la fórmula.".to_string())?;
+                self.refs.push(ident.to_string());
+                Ok((self.lookup)(ident))
+            }
+            Some(&ch) => Err(format!(
+                "Carácter no permitido en la fórmula: '{}'",
+                ch as char
+            )),
+            None => Err("La fórmula está incompleta.".to_string()),
+        }
+    }
+}
+
+pub fn eval_safe_formula(expr: &str, lookup: &dyn Fn(&str) -> f64) -> Result<f64, String> {
+    let trimmed = expr.trim();
+    if trimmed.is_empty() {
+        return Ok(0.0);
+    }
+    let mut parser = FormulaParser {
+        src: trimmed.as_bytes(),
+        pos: 0,
+        lookup,
+        refs: Vec::new(),
+    };
+    let val = parser.parse_expr()?;
+    parser.skip_ws();
+    if parser.pos < parser.src.len() {
+        return Err("La fórmula contiene texto inesperado al final.".to_string());
+    }
+    if val.is_finite() {
+        Ok(val)
+    } else {
+        Ok(0.0)
+    }
+}
+
+pub fn extract_formula_refs(expr: &str) -> Result<Vec<String>, String> {
+    let trimmed = expr.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let noop = |_k: &str| 0.0;
+    let mut parser = FormulaParser {
+        src: trimmed.as_bytes(),
+        pos: 0,
+        lookup: &noop,
+        refs: Vec::new(),
+    };
+    let _ = parser.parse_expr()?;
+    parser.skip_ws();
+    if parser.pos < parser.src.len() {
+        return Err("La fórmula contiene texto inesperado al final.".to_string());
+    }
+    Ok(parser.refs)
+}
+
+pub fn validate_formula_no_cycles(
+    target_key: &str,
+    expr: &str,
+    schema: &[SchemaColumnDef],
+) -> Result<(), String> {
+    let refs = extract_formula_refs(expr)?;
+    let mut stack: Vec<String> = refs.clone();
+    let mut visited: HashSet<String> = HashSet::new();
+    while let Some(r) = stack.pop() {
+        if r == target_key {
+            return Err("Referencia circular detectada en la fórmula.".to_string());
+        }
+        if !visited.insert(r.clone()) {
+            continue;
+        }
+        if let Some(col) = schema.iter().find(|c| c.key == r) {
+            if col.data_type == SchemaDataType::Calculated && !col.formula_expr.trim().is_empty() {
+                if let Ok(sub_refs) = extract_formula_refs(&col.formula_expr) {
+                    stack.extend(sub_refs);
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn default_schema_columns() -> Vec<SchemaColumnDef> {
@@ -1687,32 +2167,71 @@ pub fn default_dashboard_widgets() -> Vec<DashboardWidget> {
     ]
 }
 
+pub fn human_metric_label(code: &str) -> &'static str {
+    match code {
+        "sum" => "Suma",
+        "avg" => "Promedio",
+        "count" => "Conteo",
+        _ => "Suma",
+    }
+}
+
+pub fn human_group_label(code: &str) -> &'static str {
+    match code {
+        "todos" => "Toda la plantilla",
+        "estamento" => "Estamento",
+        "categoria" => "Categoría",
+        "grupo" => "Grupo salarial",
+        "vinculo" => "Vínculo",
+        "sexo" => "Sexo",
+        "edad" => "Edad",
+        "mes" => "Mes",
+        _ => "Estamento",
+    }
+}
+
+pub fn human_col_label(key: &str, schema: &[SchemaColumnDef]) -> String {
+    if let Some(col) = schema.iter().find(|c| c.key == key) {
+        return col.display_name.clone();
+    }
+    match key {
+        "total_a_cobrar_cents" => "Total a cobrar".to_string(),
+        "salario_escala_cents" => "Salario escala".to_string(),
+        "nombre_apellidos" => "Plazas cubiertas".to_string(),
+        other => other.replace('_', " "),
+    }
+}
+
 pub fn compute_widget_kpi(
     widget: &DashboardWidget,
     workers: &[WorkerRecord],
     schema: &[SchemaColumnDef],
 ) -> String {
     let active: Vec<&WorkerRecord> = workers.iter().filter(|w| !w.vacant).collect();
-    if active.is_empty() {
+    if widget.metric == "count" {
+        return active.len().to_string();
+    }
+    if workers.is_empty() {
         return "0".to_string();
     }
     let is_money = widget.source_col.ends_with("_cents")
-        || schema
-            .iter()
-            .any(|c| c.key == widget.source_col && c.data_type == SchemaDataType::Money);
+        || schema.iter().any(|c| {
+            c.key == widget.source_col
+                && matches!(c.data_type, SchemaDataType::Money | SchemaDataType::Calculated)
+        });
+    let value_for = |w: &WorkerRecord| -> i64 {
+        if widget.source_col == "total_a_cobrar_cents" {
+            w.total_cents_with_schema(schema)
+        } else {
+            w.column_money_cents(&widget.source_col)
+        }
+    };
     match widget.metric.as_str() {
-        "count" => active.len().to_string(),
         "avg" => {
-            let sum: i64 = active
-                .iter()
-                .map(|w| {
-                    if widget.source_col == "total_a_cobrar_cents" {
-                        w.total_cents_with_schema(schema)
-                    } else {
-                        w.column_money_cents(&widget.source_col)
-                    }
-                })
-                .sum();
+            if active.is_empty() {
+                return "0".to_string();
+            }
+            let sum: i64 = active.iter().map(|w| value_for(w)).sum();
             let avg = sum / active.len() as i64;
             if is_money {
                 format_cents(avg)
@@ -1721,16 +2240,8 @@ pub fn compute_widget_kpi(
             }
         }
         _ => {
-            let sum: i64 = active
-                .iter()
-                .map(|w| {
-                    if widget.source_col == "total_a_cobrar_cents" {
-                        w.total_cents_with_schema(schema)
-                    } else {
-                        w.column_money_cents(&widget.source_col)
-                    }
-                })
-                .sum();
+            // Suma canónica sobre todas las plazas (Dashboard, Plantilla y Comparativo).
+            let sum: i64 = workers.iter().map(value_for).sum();
             if is_money {
                 format_cents(sum)
             } else {
@@ -1769,9 +2280,10 @@ pub fn compute_widget_series(
         }
     }
     let is_money = widget.source_col.ends_with("_cents")
-        || schema
-            .iter()
-            .any(|c| c.key == widget.source_col && c.data_type == SchemaDataType::Money);
+        || schema.iter().any(|c| {
+            c.key == widget.source_col
+                && matches!(c.data_type, SchemaDataType::Money | SchemaDataType::Calculated)
+        });
     let mut labels = Vec::with_capacity(buckets.len());
     let mut values = Vec::with_capacity(buckets.len());
     for (lbl, sum, cnt) in buckets {
@@ -1878,6 +2390,8 @@ pub struct SheetPreviewInfo {
     pub total_cents: i64,
     pub audit_diff_count: usize,
     pub workers: Vec<WorkerRecord>,
+    pub skipped_separators: usize,
+    pub separator_summary: String,
 }
 
 #[derive(Debug, Clone)]
@@ -3325,6 +3839,10 @@ pub fn demo_workers() -> Vec<WorkerRecord> {
                 reported_total_cents: s.reported,
                 vacant: false,
                 in_mission: s.in_mission,
+                estamento_id: None,
+                category_id: None,
+                vinculo_id: None,
+                cargo_id: None,
                 extra_cents: HashMap::new(),
             }
         })
@@ -3377,6 +3895,10 @@ pub fn demo_workers() -> Vec<WorkerRecord> {
             reported_total_cents: None,
             vacant: true,
             in_mission: false,
+            estamento_id: None,
+            category_id: None,
+            vinculo_id: None,
+            cargo_id: None,
             extra_cents: HashMap::new(),
         });
     }
@@ -4015,6 +4537,14 @@ pub fn rebuild_audit_items(workers: &[WorkerRecord], prev: &[AuditItem]) -> Vec<
 }
 
 pub fn compute_dashboard_stats(workers: &[WorkerRecord], audit: &[AuditItem]) -> DashboardStats {
+    compute_dashboard_stats_with_schema(workers, audit, &[])
+}
+
+pub fn compute_dashboard_stats_with_schema(
+    workers: &[WorkerRecord],
+    audit: &[AuditItem],
+    schema: &[SchemaColumnDef],
+) -> DashboardStats {
     let total_plazas = workers.len();
     let covered_plazas = workers.iter().filter(|w| !w.vacant).count();
     let vacant_plazas = total_plazas - covered_plazas;
@@ -4057,8 +4587,10 @@ pub fn compute_dashboard_stats(workers: &[WorkerRecord], audit: &[AuditItem]) ->
         .iter()
         .map(WorkerRecord::additional_fixed_cents)
         .sum();
-    let total_payroll_cents =
-        basic_total_cents + seniority_total_cents + night_total_cents + other_total_cents;
+    let total_payroll_cents: i64 = workers
+        .iter()
+        .map(|w| w.total_cents_with_schema(schema))
+        .sum();
 
     let active_errors = audit
         .iter()
@@ -4791,6 +5323,7 @@ pub struct ImportFileSummary {
     pub sheets: Vec<SheetPreviewInfo>,
     pub import_year: String,
     pub needs_year: bool,
+    pub skipped_separators: usize,
 }
 
 pub fn format_file_size(bytes: u64) -> String {
@@ -5323,6 +5856,10 @@ fn build_workers_from_rows(rows: &[Vec<String>], active_period: &str) -> ParsedR
             reported_total_cents,
             vacant,
             in_mission,
+            estamento_id: None,
+            category_id: None,
+            vinculo_id: None,
+            cargo_id: None,
             extra_cents: HashMap::new(),
         });
     }
@@ -5365,24 +5902,48 @@ fn derive_demo_from_ci(ci: &str, vacant: bool) -> (&'static str, &'static str) {
     (sex, bracket)
 }
 
-fn match_real_estamento_separator(text: &str) -> Option<&'static str> {
-    let clean = text
+fn normalize_separator_text(text: &str) -> String {
+    let lower = text
         .trim()
         .to_lowercase()
         .replace('é', "e")
         .replace('ó', "o")
         .replace('í', "i")
         .replace('á', "a")
-        .replace('ú', "u");
+        .replace('ú', "u")
+        .replace('ñ', "n");
+    // Quita conteos numéricos y separadores al inicio (ej. "12 - Médicos", "3) Estomatólogos").
+    let stripped = lower.trim_start_matches(|c: char| {
+        c.is_ascii_digit() || matches!(c, ' ' | '-' | '–' | '—' | '.' | ')' | ':' | '/' | '\t')
+    });
+    // Quita conteos finales entre paréntesis o tras guion.
+    let no_paren = stripped.split('(').next().unwrap_or(stripped).trim();
+    no_paren
+        .trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, ' ' | '-' | '–' | ':' | '.'))
+        .trim()
+        .to_string()
+}
+
+fn match_real_estamento_separator(text: &str) -> Option<&'static str> {
+    let clean = normalize_separator_text(text);
+    if clean.is_empty() {
+        return None;
+    }
     if clean.starts_with("cuadro") {
         Some("Cuadros")
     } else if clean.starts_with("medico") {
         Some("Médicos")
     } else if clean.starts_with("estomatolog") {
         Some("Estomatólogos")
-    } else if clean.starts_with("enfermeria superior") || clean.starts_with("enfermera superior") {
+    } else if clean.starts_with("enfermeria superior")
+        || clean.starts_with("enfermera superior")
+        || clean.starts_with("enfermeras superiores")
+    {
         Some("Enfermería Superior")
-    } else if clean.starts_with("enfermeria tecnica") || clean.starts_with("enfermeras tecnicas") {
+    } else if clean.starts_with("enfermeria tecnica")
+        || clean.starts_with("enfermera tecnica")
+        || clean.starts_with("enfermeras tecnicas")
+    {
         Some("Enfermería Técnica")
     } else if clean.starts_with("tecnolog") {
         Some("Tecnólogos")
@@ -5394,6 +5955,20 @@ fn match_real_estamento_separator(text: &str) -> Option<&'static str> {
         Some("Servicios")
     } else if clean.starts_with("administrativ") {
         Some("Administrativos")
+    } else {
+        None
+    }
+}
+
+fn match_real_subsection_vinculo(text: &str) -> Option<&'static str> {
+    let clean = normalize_separator_text(text);
+    if clean.is_empty() {
+        return None;
+    }
+    if clean.contains("pluriempleo") {
+        Some("Pluriempleo")
+    } else if clean.contains("contrato determinado") || clean.starts_with("contrato") {
+        Some("Contrato")
     } else {
         None
     }
@@ -5417,11 +5992,16 @@ fn looks_like_real_a_aa_layout(rows: &[Vec<String>]) -> bool {
     (has_cat_b && has_ci_d) || (has_sep && rows.iter().any(|r| r.len() >= 20))
 }
 
-fn parse_real_layout_rows(rows: &[Vec<String>], period: &str) -> Vec<WorkerRecord> {
+fn parse_real_layout_rows(
+    rows: &[Vec<String>],
+    period: &str,
+) -> (Vec<WorkerRecord>, usize, Vec<String>) {
     let mut estamento = "Médicos".to_string();
     let mut vinculo = "Plantilla".to_string();
     let mut counters: HashMap<String, usize> = HashMap::new();
     let mut parsed = Vec::new();
+    let mut skipped_separators = 0usize;
+    let mut seen_sections: Vec<String> = Vec::new();
 
     let cell = |row: &[String], idx: usize| -> String {
         row.get(idx)
@@ -5438,8 +6018,9 @@ fn parse_real_layout_rows(rows: &[Vec<String>], period: &str) -> Vec<WorkerRecor
         let e = cell(row, 4);
         let f_money = money(row, 5);
         let a_low = a.to_lowercase();
+        let row_is_header_only = b.is_empty() && d.is_empty() && e.is_empty() && f_money == 0;
 
-        if a.is_empty() && d.is_empty() && e.is_empty() && f_money == 0 {
+        if a.is_empty() && row_is_header_only {
             continue;
         }
         if a_low.contains("total") || a_low.contains("subtotal") || a_low.contains("resumen") {
@@ -5448,23 +6029,29 @@ fn parse_real_layout_rows(rows: &[Vec<String>], period: &str) -> Vec<WorkerRecor
         if a_low.contains("firma") || a_low.contains("elaborado") || a_low.contains("aprobado") {
             continue;
         }
-        if let Some(sep_est) = match_real_estamento_separator(&a) {
-            if d.is_empty() && f_money == 0 {
-                estamento = sep_est.to_string();
-                vinculo = "Plantilla".to_string();
-                continue;
-            }
-        }
-        if (a_low.contains("pluriempleo") || a_low.contains("contrato")) && d.is_empty() {
-            if a_low.contains("pluriempleo") {
-                vinculo = "Pluriempleo".to_string();
-            } else {
-                vinculo = "Contrato".to_string();
-            }
-            continue;
-        }
         if a_low.contains("nombre y apellido") || b.eq_ignore_ascii_case("cat") {
             continue;
+        }
+        if row_is_header_only {
+            if let Some(sep_est) = match_real_estamento_separator(&a) {
+                estamento = sep_est.to_string();
+                vinculo = "Plantilla".to_string();
+                skipped_separators += 1;
+                if !seen_sections.iter().any(|s| s == sep_est) {
+                    seen_sections.push(sep_est.to_string());
+                }
+                continue;
+            }
+            if let Some(sub_vinc) = match_real_subsection_vinculo(&a) {
+                vinculo = sub_vinc.to_string();
+                skipped_separators += 1;
+                continue;
+            }
+            // Ignora filas puramente numéricas o títulos de sección sin persona/salario.
+            let only_digits = a.chars().all(|ch| ch.is_ascii_digit() || ch.is_whitespace());
+            if only_digits {
+                continue;
+            }
         }
 
         let mut ci_digits: String = d.chars().filter(|ch| ch.is_ascii_digit()).collect();
@@ -5518,13 +6105,13 @@ fn parse_real_layout_rows(rows: &[Vec<String>], period: &str) -> Vec<WorkerRecor
             full_name: display_name,
             ci: if vacant { String::new() } else { ci_digits },
             cargo: if e.is_empty() {
-                "Cargo importado".to_string()
+                "Sin cargo especificado".to_string()
             } else {
                 e
             },
             estamento: estamento.clone(),
             category: if b.is_empty() {
-                "T".to_string()
+                category_for_estamento_core(&estamento).to_string()
             } else {
                 b.to_ascii_uppercase()
             },
@@ -5548,27 +6135,35 @@ fn parse_real_layout_rows(rows: &[Vec<String>], period: &str) -> Vec<WorkerRecor
             reported_total_cents,
             vacant,
             in_mission,
+            estamento_id: None,
+            category_id: None,
+            vinculo_id: None,
+            cargo_id: None,
             extra_cents,
         });
     }
-    parsed
+    (parsed, skipped_separators, seen_sections)
 }
 
 fn summarize_sheet_preview(
     sheet_name: String,
     rows: &[Vec<String>],
 ) -> (SheetPreviewInfo, usize, Vec<bool>, Vec<String>, usize) {
+    let default_schema = default_schema_columns();
     let (target_period, target_label, needs_year) = infer_period_from_sheet_name(&sheet_name);
     if looks_like_real_a_aa_layout(rows) {
-        let workers = parse_real_layout_rows(rows, &target_period);
+        let (workers, skipped_separators, sections) = parse_real_layout_rows(rows, &target_period);
         let covered_count = workers.iter().filter(|w| !w.vacant).count();
         let vacant_count = workers.len().saturating_sub(covered_count);
-        let total_cents: i64 = workers.iter().map(WorkerRecord::computed_total_cents).sum();
+        let total_cents: i64 = workers
+            .iter()
+            .map(|w| w.total_cents_with_schema(&default_schema))
+            .sum();
         let audit_diff_count = workers
             .iter()
             .filter(|w| {
-                w.reported_total_cents
-                    .is_some_and(|rep| (rep - w.computed_total_cents()).abs() > 1)
+                let calc = w.total_cents_with_schema(&default_schema);
+                w.reported_total_cents.is_some_and(|rep| (rep - calc).abs() > 1)
             })
             .count();
         let matched_fields = vec![true; FIXED_EXCEL_COLUMNS.len()];
@@ -5576,6 +6171,14 @@ fn summarize_sheet_preview(
             .iter()
             .map(|f| f.excel_header.to_string())
             .collect();
+        let separator_summary = if sections.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "{skipped_separators} separador(es) omitido(s): {}",
+                sections.join(", ")
+            )
+        };
         let info = SheetPreviewInfo {
             sheet_name,
             target_period,
@@ -5588,6 +6191,8 @@ fn summarize_sheet_preview(
             total_cents,
             audit_diff_count,
             workers,
+            skipped_separators,
+            separator_summary,
         };
         return (info, 2, matched_fields, matched_header_names, 26);
     }
@@ -5605,12 +6210,15 @@ fn summarize_sheet_preview(
     let detected = headers.iter().filter(|h| !h.trim().is_empty()).count();
     let covered_count = workers.iter().filter(|w| !w.vacant).count();
     let vacant_count = workers.len().saturating_sub(covered_count);
-    let total_cents: i64 = workers.iter().map(WorkerRecord::computed_total_cents).sum();
+    let total_cents: i64 = workers
+        .iter()
+        .map(|w| w.total_cents_with_schema(&default_schema))
+        .sum();
     let audit_diff_count = workers
         .iter()
         .filter(|w| {
-            w.reported_total_cents
-                .is_some_and(|rep| (rep - w.computed_total_cents()).abs() > 1)
+            let calc = w.total_cents_with_schema(&default_schema);
+            w.reported_total_cents.is_some_and(|rep| (rep - calc).abs() > 1)
         })
         .count();
     let info = SheetPreviewInfo {
@@ -5625,6 +6233,8 @@ fn summarize_sheet_preview(
         total_cents,
         audit_diff_count,
         workers,
+        skipped_separators: 0,
+        separator_summary: String::new(),
     };
     (
         info,
@@ -5720,10 +6330,12 @@ pub fn inspect_import_file(path: &Path) -> Result<ImportFileSummary, String> {
     let matched_columns = matched_fields.iter().filter(|&&m| m).count();
     let covered_count = parsed_workers.iter().filter(|w| !w.vacant).count();
     let vacant_count = parsed_workers.len().saturating_sub(covered_count);
+    let default_schema = default_schema_columns();
     let total_payroll_cents: i64 = parsed_workers
         .iter()
-        .map(WorkerRecord::computed_total_cents)
+        .map(|w| w.total_cents_with_schema(&default_schema))
         .sum();
+    let skipped_separators: usize = sheets.iter().map(|s| s.skipped_separators).sum();
     let preview_audit = rebuild_audit_items(&parsed_workers, &[]);
     let preview_errors = preview_audit
         .iter()
@@ -5753,6 +6365,7 @@ pub fn inspect_import_file(path: &Path) -> Result<ImportFileSummary, String> {
         sheets,
         import_year: "2026".to_string(),
         needs_year,
+        skipped_separators,
     })
 }
 
@@ -6204,5 +6817,130 @@ mod tests {
         let mut users = demo_users();
         users[1].active = false;
         assert!(authenticate(&users, "consulta", "Lectura123!").is_none());
+    }
+
+    #[test]
+    fn real_layout_skips_counted_separators_and_resets_vinculo() {
+        let make_row = |cols: &[&str]| -> Vec<String> {
+            let mut r = vec![String::new(); 26];
+            for (i, v) in cols.iter().enumerate() {
+                r[i] = (*v).to_string();
+            }
+            r
+        };
+        let rows = vec![
+            make_row(&["Nombre", "Cat", "Grupo", "CI", "Cargo", "Salario"]),
+            make_row(&["", "Cat", "Grupo", "CI", "Cargo", "Escala"]),
+            make_row(&["1 Cuadros"]),
+            make_row(&[
+                "Persona Demo A",
+                "C",
+                "XXII",
+                "80010112345",
+                "Director",
+                "5600",
+            ]),
+            make_row(&["2 - Médicos"]),
+            make_row(&[
+                "Persona Demo B",
+                "T",
+                "XXI",
+                "81020223456",
+                "Especialista",
+                "5200",
+            ]),
+            make_row(&["1 Pluriempleo"]),
+            make_row(&[
+                "Persona Demo C",
+                "T",
+                "XX",
+                "82030334567",
+                "Médico",
+                "4900",
+            ]),
+            make_row(&["1) Estomatólogos"]),
+            make_row(&[
+                "Persona Demo D",
+                "T",
+                "XIX",
+                "83040445678",
+                "Estomatólogo",
+                "4800",
+            ]),
+        ];
+        let (workers, skipped, sections) = parse_real_layout_rows(&rows, "2026-02");
+        assert_eq!(workers.len(), 4);
+        assert_eq!(skipped, 4);
+        assert_eq!(sections, vec!["Cuadros", "Médicos", "Estomatólogos"]);
+        assert_eq!(workers[0].estamento, "Cuadros");
+        assert_eq!(workers[0].vinculo, "Plantilla");
+        assert_eq!(workers[1].estamento, "Médicos");
+        assert_eq!(workers[1].vinculo, "Plantilla");
+        assert_eq!(workers[2].estamento, "Médicos");
+        assert_eq!(workers[2].vinculo, "Pluriempleo");
+        // El vínculo debe reiniciarse a Plantilla al llegar el siguiente estamento.
+        assert_eq!(workers[3].estamento, "Estomatólogos");
+        assert_eq!(workers[3].vinculo, "Plantilla");
+    }
+
+    #[test]
+    fn canonical_payroll_matches_across_views() {
+        let workers = demo_workers();
+        let schema = default_schema_columns();
+        let audit = demo_audit_items(&workers);
+        let stats = compute_dashboard_stats_with_schema(&workers, &audit, &schema);
+        let plantilla_sum: i64 = workers
+            .iter()
+            .map(|w| w.total_cents_with_schema(&schema))
+            .sum();
+        let kpi_widget = &default_dashboard_widgets()[0];
+        let kpi_txt = compute_widget_kpi(kpi_widget, &workers, &schema);
+        assert_eq!(stats.total_payroll_cents, plantilla_sum);
+        assert_eq!(kpi_txt, format_cents(plantilla_sum));
+    }
+
+    #[test]
+    fn safe_formula_evaluates_and_blocks_cycles() {
+        let val = eval_safe_formula("(salario_escala_cents + 100) * 2 / 4", &|k| {
+            if k == "salario_escala_cents" {
+                500.0
+            } else {
+                0.0
+            }
+        })
+        .unwrap();
+        assert!((val - 300.0).abs() < 0.001);
+        let zero = eval_safe_formula("100 / 0", &|_| 0.0).unwrap();
+        assert!((zero - 0.0).abs() < 0.001);
+        let mut schema = default_schema_columns();
+        let mut a = make_col(
+            "calc_a",
+            "A",
+            SchemaDataType::Calculated,
+            "",
+            30,
+            true,
+            false,
+            "",
+            false,
+            false,
+        );
+        a.formula_expr = "calc_b + 1".to_string();
+        let mut b = make_col(
+            "calc_b",
+            "B",
+            SchemaDataType::Calculated,
+            "",
+            31,
+            true,
+            false,
+            "",
+            false,
+            false,
+        );
+        b.formula_expr = "calc_a + 1".to_string();
+        schema.push(a);
+        schema.push(b);
+        assert!(validate_formula_no_cycles("calc_a", "calc_b + 1", &schema).is_err());
     }
 }
