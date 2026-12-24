@@ -703,11 +703,8 @@ fn sync_session(ui: &AppWindow, state: &AppState) {
 }
 
 fn sync_dashboard(ui: &AppWindow, state: &AppState) {
-    let stats = core::compute_dashboard_stats_with_schema(
-        &state.workers,
-        &state.audit,
-        &state.schema_cols,
-    );
+    let stats =
+        core::compute_dashboard_stats_with_schema(&state.workers, &state.audit, &state.schema_cols);
     let err_phrase = core::plural_es(stats.active_errors, "error", "errores");
     let warn_phrase = core::plural_es(stats.active_warnings, "aviso", "avisos");
     let resolved_cnt = state.audit.iter().filter(|a| a.resolved).count();
@@ -3886,11 +3883,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                 app.set_delete_confirm_open(true);
                 return;
             }
-            let year_opt = if valid_year {
-                Some(year_clean)
-            } else {
-                None
-            };
+            let year_opt = if valid_year { Some(year_clean) } else { None };
             execute_import_summary(&app, &mut st, &timer, info, year_opt);
         });
     }
@@ -4608,11 +4601,9 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
                         app.set_sc_error("Indica una fórmula para la columna calculada.".into());
                         return;
                     }
-                    if let Err(err) = core::validate_formula_no_cycles(
-                        &clean_key,
-                        &formula_expr,
-                        &st.schema_cols,
-                    ) {
+                    if let Err(err) =
+                        core::validate_formula_no_cycles(&clean_key, &formula_expr, &st.schema_cols)
+                    {
                         app.set_sc_error(err.into());
                         return;
                     }

@@ -6163,7 +6163,8 @@ fn summarize_sheet_preview(
             .iter()
             .filter(|w| {
                 let calc = w.total_cents_with_schema(&default_schema);
-                w.reported_total_cents.is_some_and(|rep| (rep - calc).abs() > 1)
+                w.reported_total_cents
+                    .is_some_and(|rep| (rep - calc).abs() > 1)
             })
             .count();
         let matched_fields = vec![true; FIXED_EXCEL_COLUMNS.len()];
@@ -6218,7 +6219,8 @@ fn summarize_sheet_preview(
         .iter()
         .filter(|w| {
             let calc = w.total_cents_with_schema(&default_schema);
-            w.reported_total_cents.is_some_and(|rep| (rep - calc).abs() > 1)
+            w.reported_total_cents
+                .is_some_and(|rep| (rep - calc).abs() > 1)
         })
         .count();
     let info = SheetPreviewInfo {
@@ -6850,14 +6852,7 @@ mod tests {
                 "5200",
             ]),
             make_row(&["1 Pluriempleo"]),
-            make_row(&[
-                "Persona Demo C",
-                "T",
-                "XX",
-                "82030334567",
-                "Médico",
-                "4900",
-            ]),
+            make_row(&["Persona Demo C", "T", "XX", "82030334567", "Médico", "4900"]),
             make_row(&["1) Estomatólogos"]),
             make_row(&[
                 "Persona Demo D",
