@@ -390,15 +390,6 @@ fn load_catalog_or_default(db: &Option<db::Database>, kind: CatalogKind) -> Vec<
         })
 }
 
-fn catalog_kind_from_idx(idx: i32) -> CatalogKind {
-    match idx {
-        1 => CatalogKind::Categoria,
-        2 => CatalogKind::Vinculo,
-        3 => CatalogKind::Cargo,
-        _ => CatalogKind::Estamento,
-    }
-}
-
 fn catalog_kind_from_code(code: &str) -> Option<CatalogKind> {
     match code {
         "estamento" => Some(CatalogKind::Estamento),
@@ -4921,7 +4912,7 @@ fn wire_callbacks(ui: &AppWindow, state: &Rc<RefCell<AppState>>, toast_timer: &R
         ui.on_set_catalog_kind(move |idx| {
             let Some(app) = weak.upgrade() else { return };
             let mut st = state.borrow_mut();
-            st.active_catalog_kind = catalog_kind_from_idx(idx);
+            st.active_catalog_kind = CatalogKind::from_index(idx);
             st.catalog_search.clear();
             sync_catalogs(&app, &st);
         });

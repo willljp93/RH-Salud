@@ -1051,10 +1051,6 @@ impl WorkerRecord {
         }
     }
 
-    pub fn column_numeric_value(&self, key: &str, schema: &[SchemaColumnDef]) -> f64 {
-        self.column_numeric_depth(key, schema, 0)
-    }
-
     fn column_numeric_depth(&self, key: &str, schema: &[SchemaColumnDef], depth: usize) -> f64 {
         if depth > 8 {
             return 0.0;
@@ -1273,15 +1269,6 @@ pub enum CatalogKind {
 }
 
 impl CatalogKind {
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Estamento => "estamento",
-            Self::Categoria => "categoria",
-            Self::Vinculo => "vinculo",
-            Self::Cargo => "cargo",
-        }
-    }
-
     pub fn label(self) -> &'static str {
         match self {
             Self::Estamento => "Estamentos",
@@ -4542,10 +4529,6 @@ pub fn rebuild_audit_items(workers: &[WorkerRecord], prev: &[AuditItem]) -> Vec<
     items
 }
 
-pub fn compute_dashboard_stats(workers: &[WorkerRecord], audit: &[AuditItem]) -> DashboardStats {
-    compute_dashboard_stats_with_schema(workers, audit, &[])
-}
-
 pub fn compute_dashboard_stats_with_schema(
     workers: &[WorkerRecord],
     audit: &[AuditItem],
@@ -6506,7 +6489,7 @@ mod tests {
     fn demo_dataset_matches_all_eight_kpis() {
         let workers = demo_workers();
         let audit = demo_audit_items(&workers);
-        let stats = compute_dashboard_stats(&workers, &audit);
+        let stats = compute_dashboard_stats_with_schema(&workers, &audit, &[]);
 
         assert_eq!(stats.total_plazas, 47);
         assert_eq!(stats.covered_plazas, 44);
