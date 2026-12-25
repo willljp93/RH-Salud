@@ -2051,6 +2051,122 @@ export component AppWindow inherits Window {
     preferred-height: 760px;
     background: Theme.bg;
 
+    in-out property <bool> is-first-boot: false;
+    in-out property <string> first-boot-username: "";
+    in-out property <string> first-boot-display-name: "";
+    in-out property <string> first-boot-password: "";
+    in-out property <string> first-boot-confirm: "";
+    in-out property <string> first-boot-error: "";
+
+    in-out property <bool> recovery-modal-open: false;
+    in-out property <string> recovery-code-display: "";
+
+    in-out property <bool> reset-password-modal-open: false;
+    in-out property <string> reset-username: "";
+    in-out property <string> reset-code: "";
+    in-out property <string> reset-new-password: "";
+    in-out property <string> reset-error: "";
+
+    in-out property <bool> change-default-pass-modal-open: false;
+    in-out property <string> chg-cur-password: "";
+    in-out property <string> chg-new-password: "";
+    in-out property <string> chg-confirm-password: "";
+    in-out property <string> chg-error: "";
+
+    in-out property <bool> active-month-closed: false;
+    in-out property <string> dashboard-period: "2026-02";
+    in-out property <[MonthItemRow]> months-list: [];
+    in-out property <int> nomina-group-by: 0;
+    in-out property <int> cargo-display-mode: 0;
+
+    in-out property <bool> month-modal-open: false;
+    in-out property <bool> month-modal-clone: false;
+    in-out property <string> month-modal-src: "";
+    in-out property <string> month-modal-target: "";
+    in-out property <string> month-modal-label: "";
+    in-out property <bool> month-modal-salaries: true;
+    in-out property <bool> month-modal-activate: true;
+    in-out property <string> month-modal-error: "";
+
+    in-out property <bool> danger-modal-open: false;
+    in-out property <string> danger-action-kind: "";
+    in-out property <string> danger-typed-phrase: "";
+    in-out property <string> danger-error: "";
+    in-out property <string> danger-backup-path: "";
+
+    in-out property <string> last-verified-backup-path: "";
+    in-out property <string> last-verified-backup-time: "";
+
+    in-out property <bool> db-fatal-error: false;
+    in-out property <string> db-fatal-msg: "";
+    in-out property <string> db-fatal-path: "";
+
+    in-out property <[TableColumn]> nomina-columns: [];
+    in-out property <[TableRow]> nomina-rows: [];
+    in-out property <int> nomina-selected-count: 0;
+
+    in-out property <[TableColumn]> comp-columns: [];
+    in-out property <[TableRow]> comp-rows: [];
+    in-out property <int> comp-selected-count: 0;
+
+    in-out property <[TableColumn]> scale-columns: [];
+    in-out property <[TableRow]> scale-rows: [];
+    in-out property <int> scale-selected-count: 0;
+
+    in-out property <[TableColumn]> activity-columns: [];
+    in-out property <[TableRow]> activity-rows: [];
+    in-out property <int> activity-selected-count: 0;
+
+    in-out property <[TableColumn]> audit-columns: [];
+    in-out property <[TableRow]> audit-rows: [];
+    in-out property <int> audit-selected-count: 0;
+
+    in-out property <[TableColumn]> users-columns: [];
+    in-out property <[TableRow]> users-rows: [];
+    in-out property <int> users-selected-count: 0;
+
+    in-out property <[TableColumn]> mapping-columns: [];
+    in-out property <[TableRow]> mapping-rows: [];
+    in-out property <int> mapping-selected-count: 0;
+
+    in-out property <[TableColumn]> schema-columns: [];
+    in-out property <[TableRow]> schema-rows: [];
+    in-out property <int> schema-selected-count: 0;
+
+    in-out property <[TableColumn]> catalog-columns: [];
+    in-out property <[TableRow]> catalog-rows: [];
+    in-out property <int> catalog-selected-count: 0;
+
+    in-out property <int> table-settings-group-by: 0;
+    in-out property <int> table-settings-cargo-display: 0;
+
+    callback submit-first-boot();
+    callback dismiss-recovery-code();
+    callback copy-recovery-code();
+    callback open-reset-password-modal();
+    callback cancel-reset-password-modal();
+    callback submit-reset-password-modal();
+    callback submit-change-default-password();
+    callback retry-db-connection();
+    callback switch-active-month(string);
+    callback switch-dashboard-month(string);
+    callback open-create-month();
+    callback open-clone-month(string);
+    callback cancel-month-modal();
+    callback submit-month-modal();
+    callback toggle-close-active-month();
+    callback create-verified-backup-now();
+    callback open-danger-zone(string);
+    callback cancel-danger-zone();
+    callback confirm-danger-zone();
+    callback kit-clear-selection(int);
+    callback kit-select-all-requested(int);
+    callback kit-gesture(int, int, string);
+    callback toggle-group-collapse(string);
+    callback set-table-settings-group-by(int);
+    callback set-table-settings-cargo-display(int);
+    callback close-table-settings();
+
     out property <bool> is-narrow: self.width < 1020px;
     out property <bool> is-tiny: self.width < 740px;
     in-out property <bool> sidebar-open: true;

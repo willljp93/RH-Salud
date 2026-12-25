@@ -66,13 +66,15 @@ pub use locale::{
 pub use model::{
     age_sex_distribution, compare_snapshots, compute_dashboard_stats_with_schema,
     compute_widget_kpi, compute_widget_series, default_dashboard_widgets, demo_scales,
-    group_bucket_for, harmonize_accent_rgb, normalize_roman_group, parse_reg_accent_color,
-    read_system_accent_rgb, recalculate_workers_from_scales, roman_group_rank, sort_activity,
-    sort_audit, sort_catalog, sort_comparison, sort_scales, sort_schema, sort_users, sort_workers,
-    suggest_next_plaza, summarize_worker_groups, AccentPreset, ActivityEntry, CargoDisplayMode,
-    ColAlign, ComparisonRow, DashboardStats, DashboardWidget, DensityMode, GroupByField,
+    estamento_distribution, group_bucket_for, harmonize_accent_rgb, normalize_roman_group,
+    parse_reg_accent_color, read_system_accent_rgb, recalculate_workers_from_scales,
+    roman_group_rank, salary_group_distribution, sort_activity, sort_audit, sort_catalog,
+    sort_comparison, sort_scales, sort_schema, sort_users, sort_workers, suggest_next_plaza,
+    summarize_worker_groups, AccentPreset, ActivityEntry, CargoDisplayMode, ColAlign,
+    ComparisonRow, DashboardStats, DashboardWidget, DensityMode, EstamentoBucket, GroupByField,
     ImportProfile, MonthMeta, MonthSnapshot, MovementRow, NavPage, PlantillaFilter,
-    PlantillaGroupSummary, ScaleRow, SortColumn, TextScale, ThemeMode, WorkerRecord,
+    PlantillaGroupSummary, SalaryGroupBucket, ScaleRow, SortColumn, TextScale, ThemeMode,
+    WorkerRecord,
 };
 pub use prefs::{
     app_data_dir, load_preferences_checked, preferences_path, save_preferences, Preferences,
@@ -84,6 +86,6 @@ pub use prefs::{
 };
 pub use schema::{
     default_catalog_entries, default_schema_columns, human_col_label, human_group_label,
-    human_metric_label, CatalogEntry, CatalogKind, FixedSchemaField, SchemaColumnDef,
+    human_metric_label, make_col, CatalogEntry, CatalogKind, FixedSchemaField, SchemaColumnDef,
     SchemaDataType, FIXED_EXCEL_COLUMNS,
 };

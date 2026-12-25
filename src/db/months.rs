@@ -14,7 +14,8 @@ impl Database {
             .prepare(
                 "SELECT m.id, m.period, m.label, m.closed, m.is_active, m.sort_order, m.created_at,
                         COUNT(p.plaza) AS total_plazas,
-                        COALESCE(SUM(CASE WHEN p.vacant = 0 THEN 1 ELSE 0 END), 0) AS covered_plazas
+                        COALESCE(SUM(CASE WHEN p.vacant = 0 THEN 1 ELSE 0 END), 0) AS covered_plazas,
+                        COALESCE(SUM(p.basic_cents), 0) AS payroll_cents
                    FROM months m
               LEFT JOIN plantilla_registros p ON p.month_id = m.id
                GROUP BY m.id
@@ -33,6 +34,7 @@ impl Database {
                     created_at: r.get(6)?,
                     plazas_count: r.get::<_, i64>(7)?.max(0) as usize,
                     covered_count: r.get::<_, i64>(8)?.max(0) as usize,
+                    payroll_cents: r.get::<_, i64>(9).unwrap_or(0),
                 })
             })
             .map_err(|e| format!("Error leyendo meses: {e}"))?;

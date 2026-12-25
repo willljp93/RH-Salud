@@ -157,6 +157,7 @@ fn atomic_multi_sheet_import_preserves_active_month() {
             money_errors: Vec::new(),
             skipped_separators: 0,
             separator_summary: String::new(),
+            detected_headers: Vec::new(),
         },
         SheetPreviewInfo {
             sheet_name: "Marzo".to_string(),
@@ -173,6 +174,7 @@ fn atomic_multi_sheet_import_preserves_active_month() {
             money_errors: Vec::new(),
             skipped_separators: 0,
             separator_summary: String::new(),
+            detected_headers: Vec::new(),
         },
     ];
     let imported = db

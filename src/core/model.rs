@@ -1722,3 +1722,64 @@ pub fn age_sex_distribution(workers: &[WorkerRecord]) -> Vec<(&'static str, usiz
         })
         .collect()
 }
+
+#[derive(Debug, Clone)]
+pub struct EstamentoBucket {
+    pub label: String,
+    pub covered: usize,
+    pub vacant: usize,
+    pub total: usize,
+}
+
+pub fn estamento_distribution(workers: &[WorkerRecord]) -> Vec<EstamentoBucket> {
+    let mut map: HashMap<String, (usize, usize)> = HashMap::new();
+    for est in ESTAMENTOS {
+        map.insert(est.to_string(), (0, 0));
+    }
+    for w in workers {
+        let est = if w.estamento.is_empty() { "Administrativos" } else { &w.estamento };
+        let entry = map.entry(est.to_string()).or_insert((0, 0));
+        if w.vacant {
+            entry.1 += 1;
+        } else {
+            entry.0 += 1;
+        }
+    }
+    ESTAMENTOS
+        .iter()
+        .map(|est| {
+            let (cov, vac) = map.get(*est).copied().unwrap_or((0, 0));
+            EstamentoBucket {
+                label: est.to_string(),
+                covered: cov,
+                vacant: vac,
+                total: cov + vac,
+            }
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone)]
+pub struct SalaryGroupBucket {
+    pub group: String,
+    pub count: usize,
+}
+
+pub fn salary_group_distribution(workers: &[WorkerRecord]) -> Vec<SalaryGroupBucket> {
+    let mut map: HashMap<String, usize> = HashMap::new();
+    for w in workers {
+        if !w.vacant {
+            let g = if w.salary_group.is_empty() { "IV" } else { &w.salary_group };
+            *map.entry(g.to_string()).or_insert(0) += 1;
+        }
+    }
+    let mut keys: Vec<String> = map.keys().cloned().collect();
+    keys.sort();
+    keys.into_iter()
+        .map(|g| SalaryGroupBucket {
+            count: map.get(&g).copied().unwrap_or(0),
+            group: g,
+        })
+        .collect()
+}
+

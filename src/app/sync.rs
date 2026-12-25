@@ -1,12 +1,11 @@
 use std::collections::HashSet;
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ModelRc, SharedString, VecModel};
 
 use crate::app::state::AppState;
 use crate::app::tables::*;
 use crate::core::{
     age_sex_distribution, compare_snapshots, compute_dashboard_stats_with_schema, format_cents,
-    format_current_timestamp, MonthSnapshot,
 };
 use crate::AppWindow;
 

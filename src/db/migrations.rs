@@ -469,7 +469,6 @@ impl Database {
                           SELECT id FROM months ORDER BY closed ASC, period DESC, id DESC LIMIT 1
                       )",
                     [],
-                    |_| Ok(()),
                 )
                 .ok();
             // Nota: usar execute directamente para no ignorar errores SQLite.

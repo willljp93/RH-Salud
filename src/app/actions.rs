@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use slint::{ComponentHandle, SharedString};
+use slint::SharedString;
 
 use crate::app::state::AppState;
 use crate::app::sync::sync_all;
@@ -505,14 +505,19 @@ pub fn wire_all_callbacks(app: &AppWindow, state_rc: Rc<RefCell<AppState>>) {
                 };
 
                 match res {
-                    Ok(m) => {
+                    Ok(_id) => {
                         s.months = db.list_months().unwrap_or_default();
                         if activate {
-                            s.active_period = m.period.clone();
-                            s.active_month_label = m.label;
-                            s.active_month_closed = m.closed;
-                            s.workers = db.load_workers_for_period(&m.period).unwrap_or_default();
-                            s.audit = db.load_audit_for_period(&m.period).unwrap_or_default();
+                            s.active_period = p_target.clone();
+                            if let Some(m_meta) = s.months.iter().find(|m| m.period == p_target) {
+                                s.active_month_label = m_meta.label.clone();
+                                s.active_month_closed = m_meta.closed;
+                            } else {
+                                s.active_month_label = l_target;
+                                s.active_month_closed = false;
+                            }
+                            s.workers = db.load_workers_for_period(&p_target).unwrap_or_default();
+                            s.audit = db.load_audit_for_period(&p_target).unwrap_or_default();
                         }
                         s.month_modal_open = false;
                     }

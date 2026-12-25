@@ -827,3 +827,33 @@ pub fn human_col_label(key: &str, schema: &[SchemaColumnDef]) -> String {
         other => other.replace('_', " "),
     }
 }
+
+pub fn make_col(
+    db_column: &str,
+    excel_header: &str,
+    data_type: SchemaDataType,
+    role: &str,
+    position: i32,
+    visible: bool,
+    sum: bool,
+    formula_expr: &str,
+    editable: bool,
+    required: bool,
+) -> SchemaColumnDef {
+    SchemaColumnDef {
+        key: db_column.to_string(),
+        db_column: db_column.to_string(),
+        display_name: excel_header.to_string(),
+        excel_header: excel_header.to_string(),
+        data_type,
+        role: role.to_string(),
+        position,
+        visible,
+        sum,
+        formula_expr: formula_expr.to_string(),
+        editable,
+        required,
+        note: String::new(),
+    }
+}
+

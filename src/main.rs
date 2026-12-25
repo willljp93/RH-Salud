@@ -9,10 +9,80 @@ use std::rc::Rc;
 
 slint::include_modules!();
 
-pub use slint_kit::{
-    ColumnCeiling, ColumnSizing, ColumnSourceMode, ColumnVisibility, ColumnWidth, DataAlignment,
-    DataSortDirection, TableColumn, TableColumnSource, TableRow,
-};
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataAlignment {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataSortDirection {
+    None,
+    Ascending,
+    Descending,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColumnSizing {
+    Flex,
+    Fixed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColumnCeiling {
+    Unbounded,
+    Bounded,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColumnSourceMode {
+    Position,
+    Model,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColumnVisibility {
+    Visible,
+    Hidden,
+}
+
+#[derive(Clone, Debug)]
+pub struct ColumnWidth {
+    pub sizing: ColumnSizing,
+    pub basis: f32,
+    pub minimum: f32,
+    pub ceiling: ColumnCeiling,
+    pub maximum: f32,
+    pub resizable: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct TableColumnSource {
+    pub mode: ColumnSourceMode,
+    pub index: i32,
+}
+
+#[derive(Clone, Debug)]
+pub struct TableColumn {
+    pub token: i32,
+    pub label: slint::SharedString,
+    pub sortable: bool,
+    pub sort: DataSortDirection,
+    pub alignment: DataAlignment,
+    pub width: ColumnWidth,
+    pub source: TableColumnSource,
+    pub visibility: ColumnVisibility,
+}
+
+#[derive(Clone, Debug)]
+pub struct TableRow {
+    pub token: i32,
+    pub cells: slint::ModelRc<slint::SharedString>,
+    pub content: slint::ModelRc<slint::SharedString>,
+    pub selected: bool,
+    pub disabled: bool,
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let window = AppWindow::new()?;
