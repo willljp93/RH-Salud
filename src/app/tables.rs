@@ -174,10 +174,12 @@ pub fn build_plantilla_items(state: &AppState) -> Vec<crate::PlantillaListRow> {
         if !collapsed {
             for w in workers {
                 let selected = state.selected_plazas.contains(&w.plaza);
-                let has_error = state
-                    .audit
-                    .iter()
-                    .any(|a| a.plaza == w.plaza && a.severity == crate::core::audit::Severity::Error && !a.resolved && !a.ignored);
+                let has_error = state.audit.iter().any(|a| {
+                    a.plaza == w.plaza
+                        && a.severity == crate::core::audit::Severity::Error
+                        && !a.resolved
+                        && !a.ignored
+                });
                 let total_c = w.total_cents_with_schema(&state.schema_cols);
                 let add_c = total_c - w.basic_cents - w.seniority_cents;
                 out.push(crate::PlantillaListRow {
