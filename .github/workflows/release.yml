@@ -92,7 +92,7 @@ jobs:
 
       - name: Subir artefacto portable (ejecución manual)
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rh-salud-win64-release-portable
           path: ${{ env.ZIP_NAME }}
@@ -100,7 +100,7 @@ jobs:
 
       - name: Subir instalador (ejecución manual)
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rh-salud-win64-release-installer
           path: ${{ env.INSTALLER_NAME }}
@@ -108,7 +108,7 @@ jobs:
 
       - name: Subir checksums (ejecución manual)
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rh-salud-win64-release-checksums
           path: SHA256SUMS.txt
